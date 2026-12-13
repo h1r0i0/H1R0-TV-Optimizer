@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+sdk=${ANDROID_HOME:?Android SDK is required}
+image='system-images;android-36;android-tv;x86_64'
+name='h1r0-tv'
+serial='emulator-5554'
+tools="$sdk/cmdline-tools/latest/bin"
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+
+"$tools/sdkmanager" --licenses < <(yes) > /dev/null
+"$tools/sdkmanager" --install emulator platform-tools "$image"
+"$tools/avdmanager" create avd --force --name "$name" --package "$image" <<< no
+df -h "$ANDROID_AVD_HOME"
+if [ "$(df --output=avail -k "$ANDROID_AVD_HOME" | tail -1)" -lt 8388608 ]; then
+    echo 'At least 8 GiB is required for the Android TV data partition.' >&2
+    exit 1
+fi
+
+adb="$sdk/platform-tools/adb"
+"$adb" start-server
+log=${RUNNER_TEMP:-/tmp}/h1r0-android-tv.log
+"$sdk/emulator/emulator" -avd "$name" -port 5554 -no-window -gpu swiftshader_indirect \
+    -no-snapshot -noaudio -no-boot-anim -no-metrics > "$log" 2>&1 &
+emulator_pid=$!
+
+cleanup() {
+    local status=$?
+    if [ "$status" -ne 0 ]; then tail -100 "$log" >&2; fi
+    if kill -0 "$emulator_pid" 2>/dev/null; then
+        timeout 10 "$adb" -s "$serial" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+deadline=$((SECONDS + 300))
+while (( SECONDS < deadline )); do
+    if ! kill -0 "$emulator_pid" 2>/dev/null; then
+        echo 'Android TV Emulator exited during startup.' >&2
+        exit 1
+    fi
+    boot=$(timeout 8 "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null || true)
+    if [[ "${boot//$'\r'/}" == 1 ]]; then
+        features=$(timeout 10 "$adb" -s "$serial" shell pm list features 2>/dev/null || true)
+        if [[ "$features" == *'feature:android.software.leanback'* ]]; then
+            dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial"
+            exit 0
+        fi
+    fi
+    sleep 3
+done
+echo 'Android TV Emulator did not become ready in 5 minutes.' >&2
+exit 1

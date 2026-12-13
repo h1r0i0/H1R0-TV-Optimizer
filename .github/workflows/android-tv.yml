@@ -23,7 +23,7 @@ jobs:
           avd_root="/mnt/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-h1r0-avd"
           standard_avd="$HOME/.android/avd"
           mkdir -p "$HOME/.android"
-          if [ "$(df --output=avail -k /mnt | tail -1)" -ge 12582912 ] &&
+          if mountpoint -q /mnt && [ "$(df --output=avail -k /mnt | tail -1)" -ge 12582912 ] &&
              { [ ! -e "$standard_avd" ] || rmdir "$standard_avd"; }; then
             sudo install -d -o "$(id -u)" -g "$(id -g)" "$avd_root"
             ln -s "$avd_root" "$standard_avd"
@@ -32,17 +32,5 @@ jobs:
             sudo rm -rf -- /usr/local/lib/android/sdk/ndk
             df -h "$ANDROID_HOME"
           fi
-      - uses: reactivecircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b
-        with:
-          api-level: 36
-          target: android-tv
-          arch: x86_64
-          avd-name: h1r0-tv
-          pre-emulator-launch-script: >-
-            avd_root="${ANDROID_AVD_HOME:-$HOME/.android/avd}" &&
-            df -h "$avd_root" &&
-            test "$(df --output=avail -k "$avd_root" | tail -1)" -ge 8388608
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          disable-animations: true
-          emulator-boot-timeout: 300
-          script: dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$(command -v adb)" "$ANDROID_SERIAL"
+      - name: Boot Android TV and test real ADB diagnostics
+        run: bash scripts/Test-AndroidTv.sh
