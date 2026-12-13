@@ -30,9 +30,26 @@ public sealed class FirmwareProfiles
     private FirmwareProfiles(FirmwareProfile[] profiles, string sha256) =>
         (this.profiles, Sha256) = (profiles, sha256);
 
+    public bool IsBundled { get; private init; }
+
+    public static async Task<FirmwareProfiles> LoadBundledAsync(CancellationToken token)
+    {
+        await using var stream = typeof(FirmwareProfiles).Assembly.GetManifestResourceStream("H1R0.TV.FirmwareProfiles.json")
+            ?? throw new InvalidDataException("Встроенный каталог профилей отсутствует.");
+        var catalog = await ReadAsync(stream, token);
+        if (catalog.Sha256 != "411d58d9dc817f644154b7a41af7c74771dc18cf276ddc50c0a404830a0936e2")
+            throw new InvalidDataException("Контрольная сумма встроенного каталога не совпала.");
+        return new FirmwareProfiles(catalog.profiles, catalog.Sha256) { IsBundled = true };
+    }
+
     public static async Task<FirmwareProfiles> LoadAsync(string path, CancellationToken token)
     {
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, useAsync: true);
+        return await ReadAsync(stream, token);
+    }
+
+    private static async Task<FirmwareProfiles> ReadAsync(Stream stream, CancellationToken token)
+    {
         if (stream.Length is <= 0 or > MaxBytes)
             throw new InvalidDataException("Допустимый размер файла профилей — от 1 байта до 512 КиБ.");
         var payload = new byte[(int)stream.Length];

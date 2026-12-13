@@ -14,6 +14,15 @@ if (args is ["--android-tv", var adbPath, var serial])
     Check(report.Sections.Single(x => x.Name == "Build fingerprint").Value is not null);
     Check(report.Sections.Single(x => x.Name == "ОЗУ доступно").Value is not null);
     Console.WriteLine("PASS Android TV Emulator: real ADB discovery, diagnostics and package enumeration");
+    var catalog = await FirmwareProfiles.LoadBundledAsync(token);
+    var review = await new FirmwareReviewService(client).CreateAsync(selected, catalog, token);
+    Check(review is { IsBundled: true });
+    Check(review!.Entries.Any(entry => entry.Rule.Package == OptimizationTests.FixturePackage &&
+        entry.Status == "Кандидат для ручного исследования"));
+    Check(review.Entries.Any(entry => entry.Rule.Package == "android" && entry.Rule.Risk == ProfileRisk.Critical));
+    Check(catalog.Match(review.Identity with { Fingerprint = "different/firmware" }, null) is null);
+    Console.WriteLine("PASS Android TV Emulator: trusted firmware profile, exact identity match and read-only review");
+
     var folder = Path.Combine(AppContext.BaseDirectory, $"tv-integration-{Guid.NewGuid():N}");
     Directory.CreateDirectory(folder);
     try

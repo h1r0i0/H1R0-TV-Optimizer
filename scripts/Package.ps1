@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root 'src/Desktop/Desktop.csproj'
-$version = '0.2.0-alpha'
+$version = '0.3.0-alpha'
 $artifacts = Join-Path $root 'artifacts'
 $stage = Join-Path $artifacts ('stage-' + [guid]::NewGuid().ToString('N'))
 $release = Join-Path $artifacts ('H1R0-TV-Optimizer-' + $version)

@@ -5,7 +5,7 @@
     <Grid DockPanel.Dock="Top" Margin="0,0,0,15">
       <StackPanel>
         <TextBlock Text="H1R0 TV Optimizer" FontSize="30" FontWeight="SemiBold"/>
-        <TextBlock Text="Диагностика Android TV и Google TV · 0.2 Alpha" Foreground="{StaticResource Muted}"/>
+        <TextBlock Text="Диагностика Android TV и Google TV · 0.3 Alpha" Foreground="{StaticResource Muted}"/>
       </StackPanel>
       <Button Content="Отменить операцию" Command="{Binding Cancel}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
     </Grid>
@@ -122,7 +122,10 @@
         <DockPanel Margin="4">
           <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="Профиль используется для исследования. Источник указывает автор файла." TextWrapping="Wrap" Margin="0,0,0,8"/>
-            <Button Content="Открыть профиль и проверить ТВ" Command="{Binding ReviewFirmware}" HorizontalAlignment="Left"/>
+            <WrapPanel>
+              <Button Content="Проверить встроенный каталог" Command="{Binding ReviewBundledFirmware}"/>
+              <Button Content="Открыть внешний JSON" Command="{Binding ReviewFirmware}"/>
+            </WrapPanel>
           </StackPanel>
           <TextBox Text="{Binding FirmwareReview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
                    VerticalScrollBarVisibility="Auto" AutomationProperties.Name="План исследования прошивки"/>

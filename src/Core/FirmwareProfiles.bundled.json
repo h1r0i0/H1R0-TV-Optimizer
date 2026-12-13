@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "manufacturer": "Google",
+      "model": "sdk_google_atv64_x86_64",
+      "fingerprint": "google/sdk_google_atv64_x86_64/emu64xa:16/BT2A.260319.001/15058170:user/dev-keys",
+      "hardwareRevision": null,
+      "source": "https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49172882118",
+      "reviewedOn": "2026-12-14",
+      "rules": [
+        {
+          "package": "org.h1r0.tv.fixture",
+          "purpose": "Одноразовый APK для испытаний H1R0 на Android TV Emulator.",
+          "risk": "low",
+          "consequence": "Тестовое приложение становится недоступно выбранному пользователю.",
+          "recovery": "Вернуть исходное состояние по записи журнала восстановления.",
+          "dependencies": []
+        },
+        {
+          "package": "android",
+          "purpose": "Базовый пакет платформы Android.",
+          "risk": "critical",
+          "consequence": "Пакет относится к ядру пользовательской среды Android.",
+          "recovery": "Операция исключена из плана изменений.",
+          "dependencies": []
+        }
+      ]
+    }
+  ]
+}

@@ -14,6 +14,16 @@ internal static class FirmwareProfileTests
 
     public static IEnumerable<(string Name, Func<Task> Run)> Cases =>
     [
+        ("Imported copies do not inherit bundled trust", async () =>
+        {
+            var bundled = await FirmwareProfiles.LoadBundledAsync(default);
+            using var stream = typeof(FirmwareProfiles).Assembly.GetManifestResourceStream("H1R0.TV.FirmwareProfiles.json")!;
+            using var bytes = new MemoryStream();
+            await stream.CopyToAsync(bytes);
+            var imported = FirmwareProfiles.Parse(bytes.ToArray());
+            Check(bundled.IsBundled && !imported.IsBundled && bundled.Sha256 == imported.Sha256);
+        }),
+
         ("Profiles require exact model, fingerprint and hardware revision", () =>
         {
             var catalog = Parse(Sample);
