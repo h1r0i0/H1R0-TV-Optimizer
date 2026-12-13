@@ -77,7 +77,8 @@
           <ListBox ItemsSource="{Binding FilteredPackages}" AutomationProperties.Name="Пакеты Android">
             <ListBox.ItemTemplate><DataTemplate>
               <StackPanel Margin="7,5">
-                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBox Text="{Binding Name, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontWeight="SemiBold"
+                         BorderThickness="0" Background="Transparent" Margin="0" Padding="0" AutomationProperties.Name="Идентификатор пакета"/>
                 <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Kind}" Foreground="{StaticResource Muted}" Margin="0,0,13,0"/><TextBlock Text="{Binding Status}" Foreground="{StaticResource Accent}"/></StackPanel>
               </StackPanel>
             </DataTemplate></ListBox.ItemTemplate>

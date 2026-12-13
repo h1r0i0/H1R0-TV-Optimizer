@@ -35,9 +35,15 @@ internal static class OptimizationTests
                   firstInstallTime=2025-01-01 09:00:00
                 User 10: installed=true hidden=false enabled=0
                   firstInstallTime=2026-12-13 12:00:00
+            Domain verification state:
+                User 10:
             """;
         var scoped = PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles, Policy, Settings);
         Check(scoped.State == EnabledState.Default && scoped.Revision.Contains("2026-12-13"));
+        Check(PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles,
+            Policy + $"\n  seenPackages=[{FixturePackage}]", Settings) == scoped);
+        Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles,
+            Policy + $"\n  {FixturePackage}/.AdminReceiver:", Settings));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, "Unknown command", Roles, Policy, Settings));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles, Policy, $"default_input_method={FixturePackage}/.Ime"));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles + $" {FixturePackage}", Policy, Settings));

@@ -52,7 +52,7 @@ public sealed class AndroidPackageDevice(AdbClient adb) : IPackageDevice
         var system = await Read(id, token, "pm", "list", "packages", "-s", "--user", user, package);
         PackageProtection.CheckInventory(package, thirdParty, system);
 
-        var detail = await Read(id, token, "dumpsys", "package", package);
+        var detail = await Read(id, token, "dumpsys", "package", "--all-components", package);
         var homes = await Read(id, token, "cmd", "package", "query-activities", "--brief", "--query-flags", "512",
             "--user", user, "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME");
         var roles = await Read(id, token, "dumpsys", "role");
@@ -86,6 +86,8 @@ public sealed class AndroidPackageDevice(AdbClient adb) : IPackageDevice
         var output = result.Output.Trim();
         if (!result.Success || output.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
             output.StartsWith("Can't find service", StringComparison.OrdinalIgnoreCase) ||
+            output.StartsWith("Unknown argument", StringComparison.OrdinalIgnoreCase) ||
+            output.StartsWith("Unknown option", StringComparison.OrdinalIgnoreCase) ||
             output.Contains("Permission Denial", StringComparison.OrdinalIgnoreCase) ||
             output.Contains("SecurityException", StringComparison.Ordinal))
             throw new InvalidOperationException("Android не подтвердил необходимые сведения о пакете или устройстве.");
@@ -121,11 +123,15 @@ public static partial class PackageProtection
             throw new InvalidOperationException("Проверку роли приложения невозможно подтвердить на этой прошивке.");
 
         var reference = new Regex($@"(?<![A-Za-z0-9_.]){Regex.Escape(name)}(?![A-Za-z0-9_.])");
-        foreach (var (source, text) in new[] { ("HOME", homes), ("роли", roles), ("политика устройства", policy), ("системные настройки", settings) })
+        foreach (var (source, text) in new[] { ("HOME", homes), ("роли", roles), ("системные настройки", settings) })
         {
             if (reference.IsMatch(text))
                 throw new InvalidOperationException($"Пакет защищён. Найдена ссылка в разделе «{source}».");
         }
+        var adminComponent = new Regex($@"(?<![A-Za-z0-9_.]){Regex.Escape(name)}/[A-Za-z0-9_.$]+");
+        if (adminComponent.IsMatch(policy) || AdbClient.Lines(policy).Any(line =>
+            line.Contains("delegat", StringComparison.OrdinalIgnoreCase) && reference.IsMatch(line)))
+            throw new InvalidOperationException("Пакет защищён. Найдена административная роль или делегированное право.");
         var component = ProtectedDetail().Match(dump);
         if (component.Success)
             throw new InvalidOperationException($"Пакет защищён. Package Manager указал признак «{component.Value.Trim()}».");
@@ -165,10 +171,10 @@ public static partial class PackageProtection
     private static partial Regex CodePath();
     [GeneratedRegex(@"(?m)^\s*versionCode=([0-9]+)\b")]
     private static partial Regex Version();
-    [GeneratedRegex(@"(?m)^[ \t]*User ([0-9]+):([^\r\n]*)")]
+    [GeneratedRegex(@"(?m)^[ \t]*User ([0-9]+):([^\r\n]*\binstalled=(?:true|false)\b[^\r\n]*)")]
     private static partial Regex UserHeader();
     [GeneratedRegex(@"(?m)^\s*firstInstallTime=([^\r\n]+)")]
     private static partial Regex InstalledTime();
-    [GeneratedRegex(@"(?im)^\s*(?:Service Resolver Table:|Receiver Resolver Table:|Registered ContentProviders:|ContentProvider Authorities:|Instrumentation:|sharedUser=|sharedUserId=|usesStaticLibraries:|libraryNames:)|\b(?:SYSTEM|PRIVILEGED|PERSISTENT|BIND_[A-Z_]+|WRITE_SECURE_SETTINGS|MANAGE_DEVICE_POLICY[A-Z_]*|REQUEST_INSTALL_PACKAGES)\b")]
+    [GeneratedRegex(@"(?im)^\s*(?:Service Resolver Table:|Receiver Resolver Table:|Registered ContentProviders:|ContentProvider Authorities:|Instrumentation:|services:|receivers:|providers:|instrumentations:|sharedUser=|sharedUserId=|usesStaticLibraries:|libraryNames:)|\b(?:SYSTEM|PRIVILEGED|PERSISTENT|BIND_[A-Z_]+|WRITE_SECURE_SETTINGS|MANAGE_DEVICE_POLICY[A-Z_]*|REQUEST_INSTALL_PACKAGES)\b")]
     private static partial Regex ProtectedDetail();
 }
