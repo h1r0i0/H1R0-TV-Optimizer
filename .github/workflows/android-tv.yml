@@ -1,0 +1,28 @@
+name: Android TV Emulator
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Enable the hosted KVM device
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b
+        with:
+          api-level: 36
+          target: android-tv
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$(command -v adb)" "$ANDROID_SERIAL"

@@ -1,0 +1,49 @@
+name: Build 0.1 Alpha
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore, audit and test
+        shell: pwsh
+        run: |
+          dotnet restore tests/Tests --locked-mode
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/Tests -c Release --no-restore
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet restore src/Desktop -r win-x64 -p:SelfContained=true --locked-mode -warnaserror:NU1900,NU1901,NU1902,NU1903,NU1904
+          exit $LASTEXITCODE
+      - name: Acquire packaging tools
+        shell: pwsh
+        run: |
+          $inno = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path -LiteralPath $inno)) {
+            choco install innosetup --version=6.7.4 --no-progress -y
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          "INNO=$inno" >> $env:GITHUB_ENV
+          $sbom = Join-Path $env:RUNNER_TEMP 'sbom-tool.exe'
+          Invoke-WebRequest 'https://github.com/microsoft/sbom-tool/releases/latest/download/sbom-tool-win-x64.exe' -OutFile $sbom
+          "SBOM_TOOL=$sbom" >> $env:GITHUB_ENV
+      - name: Package
+        shell: pwsh
+        run: ./scripts/Package.ps1 -Inno $env:INNO -SbomTool $env:SBOM_TOOL
+      - name: Test installation and portable launch in Cyrillic paths
+        shell: pwsh
+        run: ./scripts/Test-Packages.ps1 -ReleasePath ./artifacts/H1R0-TV-Optimizer-0.1.0-alpha
+      - uses: actions/upload-artifact@v6
+        with:
+          name: H1R0-TV-Optimizer-0.1.0-alpha-win-x64
+          path: artifacts/H1R0-TV-Optimizer-0.1.0-alpha/*
+          if-no-files-found: error

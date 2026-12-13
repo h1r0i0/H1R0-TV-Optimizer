@@ -1,0 +1,8 @@
+.sdk/
+**/bin/
+**/obj/
+artifacts/
+.vs/
+*.user
+*.db
+*.db-*

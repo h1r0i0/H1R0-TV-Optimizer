@@ -1,0 +1,197 @@
+using H1R0.TV;
+
+if (args is ["--android-tv", var adbPath, var serial])
+{
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+    var token = deadline.Token;
+    var transport = new AdbProcess(adbPath);
+    var client = new AdbClient(transport);
+    var selected = (await client.DevicesAsync(token)).Single(device => device.Id == serial && device.Ready);
+    var features = await transport.RunAsync(["-s", selected.Id, "shell", "pm", "list", "features"], token);
+    Check(features.Success && features.Output.Contains("feature:android.software.leanback", StringComparison.Ordinal));
+    var report = await new AndroidDiagnostics(client).CollectAsync(selected, token);
+    Check(report.Packages.Any(x => x.Name == "android" && x.Kind == "Системный"));
+    Check(report.Sections.Single(x => x.Name == "Build fingerprint").Value is not null);
+    Check(report.Sections.Single(x => x.Name == "ОЗУ доступно").Value is not null);
+    Console.WriteLine("PASS Android TV Emulator: real ADB discovery, diagnostics and package enumeration");
+    return 0;
+}
+
+var cases = new (string Name, Func<Task> Run)[]
+{
+    ("SQLite persists the selected ADB path with Unicode and spaces", async () =>
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, $"Параметры {Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new LocalSettings(path);
+            Check(await store.GetAdbPathAsync(default) is null);
+            var expected = Path.Combine(AppContext.BaseDirectory, "Инструменты Android", "adb.exe");
+            await store.SetAdbPathAsync(expected, default);
+            Check(await new LocalSettings(path).GetAdbPathAsync(default) == expected);
+            await store.SetAdbPathAsync(expected + ".new", default);
+            Check(await store.GetAdbPathAsync(default) == expected + ".new");
+        }
+        finally { File.Delete(path); }
+    }),
+    ("No devices", async () =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["devices", "-l"], "List of devices attached\r\n");
+        Check((await new AdbClient(fake).DevicesAsync(default)).Count == 0);
+        fake.Verify();
+    }),
+    ("Multiple devices, offline and unauthorized", async () =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["devices", "-l"], "List of devices attached\ntvA device model:Test_TV\ntvB offline\ntvC unauthorized\n");
+        var devices = await new AdbClient(fake).DevicesAsync(default);
+        Check(devices.Count == 3 && devices[0] == new Device("tvA", "device", "Test TV"));
+        Check(!devices[1].Ready && !devices[2].Ready);
+        await Throws<InvalidOperationException>(() => new AndroidDiagnostics(new(fake)).CollectAsync(devices[2], default));
+        fake.Verify();
+    }),
+    ("Endpoint validation", () =>
+    {
+        Check(AdbClient.Endpoint("192.168.10.5", "5555") == "192.168.10.5:5555");
+        Check(AdbClient.Endpoint("fe80::1", "1234") == "[fe80::1]:1234");
+        try { AdbClient.Endpoint("127.1", "1"); throw new Exception("Abbreviated IPv4 accepted"); }
+        catch (ArgumentException) { }
+        try { AdbClient.Endpoint("192.168.1.1", "5555; reboot"); throw new Exception("Invalid port accepted"); }
+        catch (ArgumentException) { }
+        return Task.CompletedTask;
+    }),
+    ("mDNS separates pairing and connect ports", async () =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["mdns", "services"], "List of discovered mdns services\ntv _adb-tls-pairing._tcp 192.168.1.2:30000\ntv _adb-tls-connect._tcp [fd00::1]:5555\nrogue _adb-tls-connect._tcp example.net:5555");
+        var discovered = await new AdbClient(fake).DiscoverAsync(default);
+        Check(discovered.Count == 2 && discovered[0].Pairing && !discovered[1].Pairing);
+        Check(discovered[1].Endpoint == "[fd00::1]:5555");
+        fake.Verify();
+    }),
+    ("Pairing sends code over stdin", async () =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["pair", "192.168.1.2:30000"], "Enter pairing code: Successfully paired to 192.168.1.2:30000", input: "123456");
+        await new AdbClient(fake).PairAsync("192.168.1.2", "30000", "123456", default);
+        await Throws<ArgumentException>(() => new AdbClient(fake).PairAsync("192.168.1.2", "30000", "1;4567", default));
+        fake.Verify();
+    }),
+    ("Connect fails on ADB textual error with exit 0", async () =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["connect", "192.168.1.2:5555"], "failed to connect");
+        await Throws<InvalidOperationException>(() => new AdbClient(fake).ConnectAsync("192.168.1.2", "5555", default));
+        fake.Add(["connect", "192.168.1.2:5555"], "already connected to 192.168.1.2:5555");
+        await new AdbClient(fake).ConnectAsync("192.168.1.2", "5555", default);
+        fake.Verify();
+    }),
+    ("Read-only report scoped to chosen device and active user", async () =>
+    {
+        var fake = new FakeAdb();
+        AddReport(fake);
+        var report = await new AndroidDiagnostics(new(fake)).CollectAsync(new("tv", "device", null), default);
+        Check(report.Sections.Single(x => x.Name == "ОЗУ доступно").Value == "256 МиБ");
+        Check(report.Sections.Single(x => x.Name == "Процессор").Value is null);
+        Check(report.Sections.Single(x => x.Name == "Главный экран").Value == "com.tv.home/.Home");
+        Check(report.Packages.SequenceEqual(new PackageInfo[]
+        {
+            new("android", "Системный", "Включён"), new("com.example.tv", "Пользовательский", "Отключён")
+        }));
+        fake.Verify();
+    }),
+    ("Connection lost mid-report", async () =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["-s", "tv", "get-state"], "device");
+        fake.Add(["-s", "tv", "shell", "getprop", "ro.product.manufacturer"], "", exit: 1);
+        fake.Add(["-s", "tv", "get-state"], "", exit: 1);
+        await Throws<InvalidOperationException>(() => new AndroidDiagnostics(new(fake)).CollectAsync(new("tv", "device", null), default));
+        fake.Verify();
+    }),
+    ("Malformed device identifier rejected", async () =>
+    {
+        var fake = new FakeAdb();
+        await Throws<InvalidOperationException>(() => new AndroidDiagnostics(new(fake)).CollectAsync(new("tv; reboot", "device", null), default));
+        fake.Verify();
+    }),
+    ("Cancellation reaches the transport", async () =>
+    {
+        var fake = new FakeAdb();
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+        await Throws<OperationCanceledException>(() => new AdbClient(fake).DevicesAsync(source.Token));
+        fake.Verify();
+    })
+};
+
+int failures = 0;
+foreach (var (name, run) in cases)
+{
+    try { await run(); Console.WriteLine($"PASS {name}"); }
+    catch (Exception exception) { failures++; Console.Error.WriteLine($"FAIL {name}: {exception}"); }
+}
+Console.WriteLine($"{cases.Length - failures}/{cases.Length} passed");
+return failures == 0 ? 0 : 1;
+
+static void Check(bool condition)
+{
+    if (!condition) throw new Exception("Unexpected result");
+}
+
+static async Task Throws<T>(Func<Task> run) where T : Exception
+{
+    try { await run(); }
+    catch (T) { return; }
+    throw new Exception($"Expected {typeof(T).Name}");
+}
+
+static void AddReport(FakeAdb fake)
+{
+    void Shell(string[] args, string answer, int exit = 0) => fake.Add(["-s", "tv", "shell", .. args], answer, exit);
+    fake.Add(["-s", "tv", "get-state"], "device");
+    foreach (var (key, value) in new (string, string)[]
+    {
+        ("ro.product.manufacturer", "Test"), ("ro.product.model", "TV"), ("ro.build.version.release", "14"),
+        ("ro.build.display.id", "Build"), ("ro.build.fingerprint", "test/fingerprint"),
+        ("ro.build.version.security_patch", "2026-01-01"), ("ro.soc.model", ""), ("ro.product.cpu.abilist", "arm64-v8a")
+    }) Shell(["getprop", key], value);
+    Shell(["cat", "/proc/meminfo"], "MemTotal: 1048576 kB\nMemAvailable: 262144 kB");
+    Shell(["df", "-k", "/data"], "df");
+    Shell(["top", "-b", "-n", "1"], "top");
+    Shell(["ip", "-brief", "address"], "", 1);
+    fake.Add(["-s", "tv", "get-state"], "device");
+    Shell(["ip", "address"], "eth0");
+    Shell(["dumpsys", "thermalservice"], "Temperature{mValue=51}");
+    Shell(["am", "get-current-user"], "10");
+    Shell(["cmd", "package", "resolve-activity", "--brief", "--user", "10",
+        "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], "com.tv.home/.Home");
+    Shell(["logcat", "-d", "-t", "100", "*:E"], "--------- beginning of main");
+    Shell(["pm", "list", "packages", "--user", "10"], "package:android\npackage:com.example.tv\npackage:bad;command");
+    Shell(["pm", "list", "packages", "-s", "--user", "10"], "package:android");
+    Shell(["pm", "list", "packages", "-d", "--user", "10"], "package:com.example.tv");
+    Shell(["pm", "list", "packages", "-e", "--user", "10"], "package:android");
+    fake.Add(["-s", "tv", "get-state"], "device");
+}
+
+sealed class FakeAdb : IAdbTransport
+{
+    private readonly Queue<(string[] Args, string? Input, AdbResult Result)> responses = new();
+
+    public void Add(string[] args, string response, int exit = 0, string? input = null) =>
+        responses.Enqueue((args, input, new(exit, response, "")));
+
+    public Task<AdbResult> RunAsync(string[] arguments, CancellationToken token, string? input = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!responses.TryDequeue(out var next) || !arguments.SequenceEqual(next.Args) || input != next.Input)
+            throw new Exception($"Unexpected ADB call: {string.Join(" ", arguments)}");
+        return Task.FromResult(next.Result);
+    }
+
+    public void Verify()
+    {
+        if (responses.Count > 0) throw new Exception($"{responses.Count} expected ADB calls were skipped");
+    }
+}
