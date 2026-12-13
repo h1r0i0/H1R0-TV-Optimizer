@@ -18,6 +18,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Reserve space for the Android TV data partition
+        run: |
+          avd_root="/mnt/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-h1r0-avd"
+          if [ "$(df --output=avail -k /mnt | tail -1)" -ge 12582912 ]; then
+            sudo install -d -o "$(id -u)" -g "$(id -g)" "$avd_root"
+            echo "ANDROID_AVD_HOME=$avd_root" >> "$GITHUB_ENV"
+          else
+            # The preinstalled NDK is unused on this disposable hosted runner.
+            sudo rm -rf -- /usr/local/lib/android/sdk/ndk
+            df -h "$ANDROID_HOME"
+          fi
       - uses: reactivecircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b
         with:
           api-level: 36
@@ -25,12 +36,10 @@ jobs:
           arch: x86_64
           avd-name: h1r0-tv
           pre-emulator-launch-script: >-
-            avd_config="${ANDROID_AVD_HOME:-$HOME/.android/avd}/h1r0-tv.avd/config.ini" &&
-            test -f "$avd_config" &&
-            sed -i '/^disk.dataPartition.size[[:space:]]*=/d' "$avd_config" &&
-            printf '\ndisk.dataPartition.size=2147483648\n' >> "$avd_config" &&
-            df -h "$(dirname "$avd_config")"
+            avd_root="${ANDROID_AVD_HOME:-$HOME/.android/avd}" &&
+            df -h "$avd_root" &&
+            test "$(df --output=avail -k "$avd_root" | tail -1)" -ge 8388608
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           disable-animations: true
-          emulator-boot-timeout: 600
+          emulator-boot-timeout: 300
           script: dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$(command -v adb)" "$ANDROID_SERIAL"
