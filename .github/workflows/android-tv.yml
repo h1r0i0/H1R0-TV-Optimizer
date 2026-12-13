@@ -23,6 +23,14 @@ jobs:
           api-level: 36
           target: android-tv
           arch: x86_64
+          avd-name: h1r0-tv
+          pre-emulator-launch-script: >-
+            avd_config="${ANDROID_AVD_HOME:-$HOME/.android/avd}/h1r0-tv.avd/config.ini" &&
+            test -f "$avd_config" &&
+            sed -i '/^disk.dataPartition.size[[:space:]]*=/d' "$avd_config" &&
+            printf '\ndisk.dataPartition.size=2147483648\n' >> "$avd_config" &&
+            df -h "$(dirname "$avd_config")"
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           disable-animations: true
           emulator-boot-timeout: 600
           script: dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$(command -v adb)" "$ANDROID_SERIAL"
