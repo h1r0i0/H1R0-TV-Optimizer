@@ -45,6 +45,10 @@ while (( SECONDS < deadline )); do
     if [[ "${boot//$'\r'/}" == 1 ]]; then
         features=$(timeout 10 "$adb" -s "$serial" shell pm list features 2>/dev/null || true)
         if [[ "$features" == *'feature:android.software.leanback'* ]]; then
+            for property in ro.product.manufacturer ro.product.model ro.build.fingerprint ro.boot.hardware.revision; do
+                printf 'H1R0 fixture %s=' "$property"
+                "$adb" -s "$serial" shell getprop "$property"
+            done
             fixture=$(mktemp -d)
             "$build_tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" \
                 --manifest tests/Tests/AndroidFixture.xml -o "$fixture/unsigned.apk"
