@@ -118,6 +118,16 @@
                    AutomationProperties.Name="Журнал восстановления"/>
         </DockPanel>
       </TabItem>
+      <TabItem Header="Профили прошивок">
+        <DockPanel Margin="4">
+          <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Профиль используется для исследования. Источник указывает автор файла." TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <Button Content="Открыть профиль и проверить ТВ" Command="{Binding ReviewFirmware}" HorizontalAlignment="Left"/>
+          </StackPanel>
+          <TextBox Text="{Binding FirmwareReview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                   VerticalScrollBarVisibility="Auto" AutomationProperties.Name="План исследования прошивки"/>
+        </DockPanel>
+      </TabItem>
     </TabControl>
   </DockPanel>
 </Window>

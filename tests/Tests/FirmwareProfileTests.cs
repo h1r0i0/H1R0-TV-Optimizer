@@ -1,0 +1,62 @@
+using System.Text;
+using System.Text.Json;
+using H1R0.TV;
+
+internal static class FirmwareProfileTests
+{
+    private const string Sample = """
+        {"schema":1,"profiles":[{
+          "manufacturer":"H1R0","model":"Test TV","fingerprint":"test/build:1","hardwareRevision":"r2",
+          "source":"https://example.test/firmware","reviewedOn":"2026-12-14",
+          "rules":[{"package":"example.tv","purpose":"Тест","risk":"low","consequence":"Остановка","recovery":"Откат","dependencies":[]}]
+        }]}
+        """;
+
+    public static IEnumerable<(string Name, Func<Task> Run)> Cases =>
+    [
+        ("Profiles require exact model, fingerprint and hardware revision", () =>
+        {
+            var catalog = Parse(Sample);
+            var identity = new TvIdentity("H1R0", "Test TV", "test/build:1", "fixture", 0);
+            Check(catalog.Match(identity, "r2") is not null);
+            Check(catalog.Match(identity, null) is null && catalog.Match(identity, "r3") is null);
+            Check(catalog.Match(identity with { Fingerprint = "test/build:2" }, "r2") is null);
+            Check(catalog.Match(identity with { Model = "Other TV" }, "r2") is null);
+            return Task.CompletedTask;
+        }),
+        ("Profile parser rejects ambiguous and unsafe metadata", () =>
+        {
+            Reject<JsonException>(Sample.Replace("\"schema\":1", "\"schema\":1,\"schema\":1"));
+            Reject<JsonException>(Sample.Replace("\"risk\":\"low\",", ""));
+            Reject<JsonException>(Sample.Replace("\"low\"", "0"));
+            Reject<InvalidDataException>(Sample.Replace("https://", "http://"));
+            Reject<InvalidDataException>(Sample.Replace("\"schema\":1", "\"schema\":2"));
+            Reject<ArgumentException>(Sample.Replace("example.tv", "example.tv;reboot"));
+            Reject<InvalidDataException>(Sample.Replace("[]", "[\"example.tv\"]"));
+            return Task.CompletedTask;
+        }),
+        ("Profile reviews never label system packages as manual candidates", () =>
+        {
+            var catalog = Parse(Sample);
+            var profile = catalog.Match(new("H1R0", "Test TV", "test/build:1", "fixture", 0), "r2")!;
+            Check(FirmwareProfiles.Review(profile, [new("example.tv", "Системный", "Включён")]).Single().Status == "Пакет прошивки защищён");
+            Check(FirmwareProfiles.Review(profile, []).Single().Status == "Пакет отсутствует в отчёте");
+            Check(catalog.Sha256.Length == 64 && catalog.Sha256 != Parse(Sample + " ").Sha256);
+            return Task.CompletedTask;
+        })
+    ];
+
+    private static FirmwareProfiles Parse(string text) => FirmwareProfiles.Parse(Encoding.UTF8.GetBytes(text));
+
+    private static void Reject<T>(string text) where T : Exception
+    {
+        try { Parse(text); }
+        catch (T) { return; }
+        throw new Exception($"Expected {typeof(T).Name}");
+    }
+
+    private static void Check(bool condition)
+    {
+        if (!condition) throw new Exception("Unexpected firmware profile result");
+    }
+}

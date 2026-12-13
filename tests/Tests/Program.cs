@@ -146,7 +146,7 @@ var cases = new (string Name, Func<Task> Run)[]
     })
 };
 
-cases = cases.Concat(OptimizationTests.Cases).ToArray();
+cases = cases.Concat(OptimizationTests.Cases).Concat(FirmwareProfileTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var (name, run) in cases)

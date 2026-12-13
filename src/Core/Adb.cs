@@ -151,6 +151,12 @@ public sealed class AdbClient(IAdbTransport transport)
             throw new InvalidOperationException("Сопряжение не подтверждено. Проверьте код и порт сопряжения на ТВ.");
     }
 
+    public async Task<string?> HardwareRevisionAsync(string id, CancellationToken token)
+    {
+        var result = await ReadAsync(id, token, "getprop", "ro.boot.hardware.revision");
+        return result.Success && !string.IsNullOrWhiteSpace(result.Output) ? result.Output.Trim() : null;
+    }
+
     internal async Task<AdbResult> ReadAsync(string id, CancellationToken token, params string[] args)
     {
         if (!Serial.IsMatch(id)) throw new ArgumentException("Недопустимый идентификатор устройства.");
