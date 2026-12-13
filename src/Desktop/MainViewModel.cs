@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace H1R0.TV;
 
-public sealed class MainViewModel : INotifyPropertyChanged
+public sealed partial class MainViewModel : INotifyPropertyChanged
 {
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly LocalSettings settings = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -67,7 +67,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (updatingDevices) return;
             var previous = selectedDevice;
             if (!Set(ref selectedDevice, value)) return;
-            if (previous?.Id != value?.Id || value?.Ready != true) SetReport(null);
+            if (previous?.Id != value?.Id || value?.Ready != true)
+            {
+                SetReport(null);
+                ClearPlan();
+            }
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -136,6 +140,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }), _ => CanUseAdb && SelectedDevice?.Ready == true);
         Cancel = new ActionCommand(_ => { active?.Cancel(); return Task.CompletedTask; }, _ => active is not null);
 
+        InitializeOptimization();
+
         timer.Tick += async (_, _) =>
         {
             if (CanUseAdb) await RunAsync(PollAsync, background: true);
@@ -153,8 +159,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
             SetAdb(path);
             await RefreshAsync(token, true);
         });
+        await RunAsync(_ =>
+        {
+            LoadRecovery();
+            return Task.CompletedTask;
+        }, background: true);
     }
-
     public void Stop()
     {
         closed = true;
@@ -233,7 +243,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CommandManager.InvalidateRequerySuggested();
         try { await action(operation.Token); }
         catch (OperationCanceledException) { Status = "Операция отменена."; }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ArgumentException or InvalidOperationException or TimeoutException or Win32Exception or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or IOException or ArgumentException or InvalidOperationException or TimeoutException or Win32Exception or UnauthorizedAccessException)
         {
             SetReport(null);
             Status = ex.Message;

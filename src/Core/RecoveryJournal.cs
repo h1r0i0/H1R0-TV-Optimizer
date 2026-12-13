@@ -1,0 +1,224 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace H1R0.TV;
+
+public sealed class RecoveryJournal(string databasePath)
+{
+    internal FileStream Lock()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
+        try { return new(databasePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException ex) { throw new InvalidOperationException("Другая операция уже использует журнал восстановления.", ex); }
+    }
+
+    private SqliteConnection Open()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath, DefaultTimeout = 2, Pooling = false
+        }.ToString());
+        try
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                PRAGMA synchronous=FULL;
+                CREATE TABLE IF NOT EXISTS operations (
+                    id INTEGER PRIMARY KEY,
+                    identity TEXT NOT NULL,
+                    package TEXT NOT NULL,
+                    revision TEXT NOT NULL,
+                    original INTEGER NOT NULL CHECK(original IN (0, 1)),
+                    status TEXT NOT NULL CHECK(status IN ('pending', 'applied', 'restored')),
+                    created TEXT NOT NULL,
+                    source TEXT NOT NULL UNIQUE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS operations_active_package
+                    ON operations(identity, package) WHERE status IN ('pending', 'applied');
+                """;
+            command.ExecuteNonQuery();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    public IReadOnlyList<RecoveryEntry> List()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, identity, package, revision, original, status, created FROM operations ORDER BY id DESC";
+        using var reader = command.ExecuteReader();
+        var entries = new List<RecoveryEntry>();
+        while (reader.Read()) entries.Add(new(reader.GetInt64(0),
+            JsonSerializer.Deserialize<TvIdentity>(reader.GetString(1)) ?? throw new InvalidDataException("Сведения о ТВ повреждены."),
+            new(reader.GetString(2), reader.GetString(3), (EnabledState)reader.GetInt32(4)),
+            reader.GetString(5), DateTimeOffset.Parse(reader.GetString(6), System.Globalization.CultureInfo.InvariantCulture)));
+        return entries;
+    }
+
+    internal long Add(TvIdentity identity, PackageState package)
+    {
+        using var connection = Open();
+        return Insert(connection, null, identity, package, DateTimeOffset.UtcNow, Guid.NewGuid());
+    }
+
+    private static long Insert(SqliteConnection connection, SqliteTransaction? batch, TvIdentity identity,
+        PackageState package, DateTimeOffset created, Guid source)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = batch;
+        command.CommandText = batch is not null
+            ? "INSERT OR IGNORE INTO operations(identity, package, revision, original, status, created, source) VALUES ($identity,$package,$revision,$original,'pending',$created,$source) RETURNING id"
+            : "INSERT INTO operations(identity, package, revision, original, status, created, source) VALUES ($identity,$package,$revision,$original,'pending',$created,$source) RETURNING id";
+        command.Parameters.AddWithValue("$identity", JsonSerializer.Serialize(identity));
+        command.Parameters.AddWithValue("$package", package.Name);
+        command.Parameters.AddWithValue("$revision", package.Revision);
+        command.Parameters.AddWithValue("$original", (int)package.State);
+        command.Parameters.AddWithValue("$created", created.ToString("O"));
+        command.Parameters.AddWithValue("$source", source.ToString("D"));
+        return command.ExecuteScalar() is long id ? id : 0;
+    }
+
+    internal void Update(long id, string status)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE operations SET status = $status WHERE id = $id AND status <> 'restored'";
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$status", status);
+        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("Исходное состояние журнала изменилось.");
+    }
+
+    public async Task ExportAsync(string path, CancellationToken token)
+    {
+        using var gate = Lock();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT source, identity, package, revision, original, created FROM operations
+            WHERE status IN ('pending', 'applied') ORDER BY id LIMIT 1001
+            """;
+        using var reader = command.ExecuteReader();
+        var records = new List<Transfer>();
+        while (reader.Read()) records.Add(new(Guid.Parse(reader.GetString(0)),
+            JsonSerializer.Deserialize<TvIdentity>(reader.GetString(1))!,
+            new(reader.GetString(2), reader.GetString(3), (EnabledState)reader.GetInt32(4)),
+            DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture)));
+        if (records.Count > 1000) throw new InvalidOperationException("Журнал слишком велик для переноса.");
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new TransferFile(1, records), new JsonSerializerOptions { WriteIndented = true });
+        if (payload.Length > 1024 * 1024) throw new InvalidOperationException("Журнал слишком велик для переноса.");
+        var fullPath = Path.GetFullPath(path);
+        if (!Path.GetExtension(fullPath).Equals(".json", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Для экспорта выберите файл с расширением .json.");
+        var temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, $".h1r0-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await File.WriteAllBytesAsync(temporary, payload, token);
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, fullPath, overwrite: true);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    public async Task<int> ImportAsync(string path, CancellationToken token)
+    {
+        using var gate = Lock();
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (file.Length > 1024 * 1024) throw new InvalidDataException("Файл журнала превышает 1 МиБ.");
+        var data = await JsonSerializer.DeserializeAsync<TransferFile>(file, cancellationToken: token);
+        if (data is not { Version: 1, Entries.Count: <= 1000 } || data.Entries.Any(x =>
+            x is null || x.Source == Guid.Empty || x.Created == default ||
+            x.Identity is null || x.Identity.UserId < 0 ||
+            new[] { x.Identity.Manufacturer, x.Identity.Model, x.Identity.Fingerprint, x.Identity.Serial }
+                .Any(value => string.IsNullOrWhiteSpace(value) || value.Length > 512 || value.Any(char.IsControl)) ||
+            x.Package is null || x.Package.Name is null ||
+            string.IsNullOrWhiteSpace(x.Package.Revision) || x.Package.Revision.Length > 1024 ||
+            !x.Package.EffectivelyEnabled || x.Package.State is not (EnabledState.Default or EnabledState.Enabled)))
+            throw new InvalidDataException("Файл журнала имеет неподдерживаемый формат.");
+        foreach (var record in data.Entries) PackageProtection.ValidateName(record.Package.Name);
+
+        using var connection = Open();
+        using var batch = connection.BeginTransaction();
+        int count = 0;
+        foreach (var record in data.Entries)
+        {
+            token.ThrowIfCancellationRequested();
+            if (Insert(connection, batch, record.Identity, record.Package, record.Created, record.Source) != 0) count++;
+        }
+        token.ThrowIfCancellationRequested();
+        batch.Commit();
+        return count;
+    }
+
+    private sealed record Transfer(Guid Source, TvIdentity Identity, PackageState Package, DateTimeOffset Created);
+    private sealed record TransferFile(int Version, IReadOnlyList<Transfer> Entries);
+}
+
+public sealed class OptimizationService(IPackageDevice device, RecoveryJournal journal)
+{
+    public async Task<OptimizationPlan> PlanAsync(string deviceId, string package, CancellationToken token)
+    {
+        var identity = await device.IdentifyAsync(deviceId, token);
+        var snapshot = await device.InspectAsync(deviceId, identity, package, token);
+        if (!snapshot.EffectivelyEnabled || snapshot.State is not (EnabledState.Default or EnabledState.Enabled))
+            throw new InvalidOperationException("Для отключения требуется исходное включённое состояние.");
+        return new(deviceId, identity, snapshot);
+    }
+
+    public async Task ApplyAsync(OptimizationPlan plan, CancellationToken token)
+    {
+        using var gate = journal.Lock();
+        var current = await PlanAsync(plan.DeviceId, plan.Package.Name, token);
+        if (current != plan) throw new InvalidOperationException("Устройство или пакет изменились. Сформируйте план заново.");
+        if (journal.List().Any(x => x.Identity == current.Identity && x.Status == "pending"))
+            throw new InvalidOperationException("Сначала завершите восстановление неподтверждённой операции на этом ТВ.");
+        await CheckIdentity(plan.DeviceId, plan.Identity, token);
+        token.ThrowIfCancellationRequested();
+        var id = journal.Add(plan.Identity, plan.Package);
+        await device.WriteAsync(plan.DeviceId, plan.Identity.UserId, plan.Package.Name, EnabledState.DisabledUser, token);
+        await VerifyAsync(plan.DeviceId, plan.Identity, plan.Package with { State = EnabledState.DisabledUser, EffectivelyEnabled = false }, token);
+        journal.Update(id, "applied");
+    }
+
+    public async Task RestoreAsync(string deviceId, long id, CancellationToken token)
+    {
+        using var gate = journal.Lock();
+        var entry = journal.List().SingleOrDefault(x => x.Id == id)
+            ?? throw new InvalidOperationException("Запись восстановления не найдена.");
+        if (entry.Status == "restored") return;
+        await CheckIdentity(deviceId, entry.Identity, token);
+        var current = await device.InspectAsync(deviceId, entry.Identity, entry.Package.Name, token);
+        if (current.Revision != entry.Package.Revision)
+            throw new InvalidOperationException("Версия или установка приложения изменилась. Автоматический откат приостановлен.");
+        if (current != entry.Package)
+        {
+            if (current.State != EnabledState.DisabledUser)
+                throw new InvalidOperationException("Состояние изменилось вне H1R0. Автоматический откат приостановлен.");
+            await CheckIdentity(deviceId, entry.Identity, token);
+            journal.Update(entry.Id, "pending");
+            await device.WriteAsync(deviceId, entry.Identity.UserId, entry.Package.Name, entry.Package.State, token);
+        }
+        await VerifyAsync(deviceId, entry.Identity, entry.Package, token);
+        journal.Update(entry.Id, "restored");
+    }
+
+    private async Task CheckIdentity(string id, TvIdentity expected, CancellationToken token)
+    {
+        if (await device.IdentifyAsync(id, token) != expected)
+            throw new InvalidOperationException("Выбран другой телевизор, пользователь Android или версия прошивки.");
+    }
+
+    private async Task VerifyAsync(string id, TvIdentity identity, PackageState expected, CancellationToken token)
+    {
+        await CheckIdentity(id, identity, token);
+        if (await device.InspectAsync(id, identity, expected.Name, token) != expected)
+            throw new InvalidOperationException("Результат не подтверждён. Используйте запись восстановления.");
+        await CheckIdentity(id, identity, token);
+    }
+}

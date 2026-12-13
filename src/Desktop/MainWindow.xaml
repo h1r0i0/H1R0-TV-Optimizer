@@ -5,7 +5,7 @@
     <Grid DockPanel.Dock="Top" Margin="0,0,0,15">
       <StackPanel>
         <TextBlock Text="H1R0 TV Optimizer" FontSize="30" FontWeight="SemiBold"/>
-        <TextBlock Text="Диагностика Android TV и Google TV · 0.1 Alpha" Foreground="{StaticResource Muted}"/>
+        <TextBlock Text="Диагностика Android TV и Google TV · 0.2 Alpha" Foreground="{StaticResource Muted}"/>
       </StackPanel>
       <Button Content="Отменить операцию" Command="{Binding Cancel}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
     </Grid>
@@ -82,6 +82,39 @@
               </StackPanel>
             </DataTemplate></ListBox.ItemTemplate>
           </ListBox>
+        </DockPanel>
+      </TabItem>
+      <TabItem Header="Оптимизация">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <TextBlock Text="Ручное отключение приложения" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="Доступно для сторонних пакетов, которые прошли проверку. Пакеты прошивки и приложения с системными ролями защищены." TextWrapping="Wrap" Margin="0,6,0,14"/>
+            <TextBlock Text="Идентификатор пакета"/>
+            <TextBox Text="{Binding OptimizationPackage, UpdateSourceTrigger=PropertyChanged}" MaxLength="255"
+                     AutomationProperties.Name="Идентификатор пакета"/>
+            <Button Content="Проверить и показать план" Command="{Binding PrepareOptimization}" HorizontalAlignment="Left"/>
+            <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="12" Margin="0,8,0,10">
+              <TextBlock Text="{Binding OptimizationPreview}" TextWrapping="Wrap"/>
+            </Border>
+            <Button Content="Подтвердить отключение" Command="{Binding ApplyOptimization}" HorizontalAlignment="Left"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Восстановление">
+        <DockPanel Margin="4">
+          <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Записи хранят исходное состояние пакетов. Для отката подключите тот же телевизор с той же прошивкой и пользователем Android." TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <TextBlock Text="Если ADB недоступен, проверьте параметры отладки и авторизацию по инструкции производителя для своей модели." TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <WrapPanel>
+              <Button Content="Обновить журнал" Command="{Binding RefreshRecovery}"/>
+              <Button Content="Восстановить выбранное" Command="{Binding RestoreChange}"/>
+              <Button Content="Восстановить последнее" Command="{Binding RestoreLatest}"/>
+              <Button Content="Экспорт JSON" Command="{Binding ExportRecovery}"/>
+              <Button Content="Импорт JSON" Command="{Binding ImportRecovery}"/>
+            </WrapPanel>
+          </StackPanel>
+          <ListBox ItemsSource="{Binding RecoveryItems}" SelectedItem="{Binding SelectedRecovery}" DisplayMemberPath="Label"
+                   AutomationProperties.Name="Журнал восстановления"/>
         </DockPanel>
       </TabItem>
     </TabControl>

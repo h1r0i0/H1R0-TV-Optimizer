@@ -1,0 +1,181 @@
+using H1R0.TV;
+
+internal static class OptimizationTests
+{
+    internal const string FixturePackage = "org.h1r0.tv.fixture";
+    private const string OtherPackage = "org.h1r0.tv.second";
+    private const string Homes = "1 activities found:\n  com.google.android.tvlauncher/.Home";
+    private const string Roles = "ROLE MANAGER STATE:\nroles {}";
+    private const string Policy = "Current Device Policy Manager state:";
+    private const string Settings = "bluetooth_on=1";
+
+    public static IEnumerable<(string Name, Func<Task> Run)> Cases =>
+    [
+        ("Protected or unidentified package is blocked", TestProtection),
+        ("Apply journals before ADB and restores manifest default", () => Lifecycle(EnabledState.Default)),
+        ("Rollback preserves explicit enabled state", () => Lifecycle(EnabledState.Enabled)),
+        ("Lost connection leaves pending journal and blocks the next package", TestInterrupted),
+        ("Cancelled rollback is retryable after restart", TestInterruptedRestore),
+        ("Stale plans and firmware changes stop all writes", TestStalePlan),
+        ("Export/import is bounded and duplicate transfers are ignored", TestTransfer)
+    ];
+
+    private static Task TestProtection()
+    {
+        Throws<InvalidOperationException>(() => PackageProtection.CheckInventory(FixturePackage, "", ""));
+        Throws<InvalidOperationException>(() => PackageProtection.CheckInventory(FixturePackage,
+            $"package:{FixturePackage}", $"package:{FixturePackage}"));
+        Throws<ArgumentException>(() => PackageProtection.ValidateName("unsafe.app;reboot"));
+        var dump = $"""
+            Packages:
+              Package [{FixturePackage}] (feed):
+                codePath=/data/app/fixture
+                versionCode=1 minSdk=28
+                User 10: installed=true hidden=false enabled=0
+                  firstInstallTime=2026-12-13 12:00:00
+            """;
+        Check(PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles, Policy, Settings).State == EnabledState.Default);
+        Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, "Unknown command", Roles, Policy, Settings));
+        Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles, Policy, $"default_input_method={FixturePackage}/.Ime"));
+        Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles + $" {FixturePackage}", Policy, Settings));
+        Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes + $"\n  {FixturePackage}/.Home", Roles, Policy, Settings));
+        Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, "Service Resolver Table:\n" + dump, Homes, Roles, Policy, Settings));
+        Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 11, dump, Homes, Roles, Policy, Settings));
+        return Task.CompletedTask;
+    }
+
+    private static Task Lifecycle(EnabledState original) => WithJournal(async (path, journal) =>
+    {
+        var tv = new FakeTv(original);
+        var service = new OptimizationService(tv, journal);
+        var plan = await service.PlanAsync("tv", FixturePackage, default);
+        Check(journal.List().Count == 0 && tv.Writes.Count == 0);
+        tv.OnWrite = _ => Check(new RecoveryJournal(path).List().Single().Status == "pending");
+        await service.ApplyAsync(plan, default);
+        var entry = journal.List().Single();
+        Check(entry.Status == "applied");
+        await service.RestoreAsync("tv", entry.Id, default);
+        await service.RestoreAsync("tv", entry.Id, default);
+        Check(tv.Writes.SequenceEqual([EnabledState.DisabledUser, original]));
+        Check(new RecoveryJournal(path).List().Single().Status == "restored");
+    });
+
+    private static Task TestInterrupted() => WithJournal(async (path, journal) =>
+    {
+        var tv = new FakeTv();
+        var service = new OptimizationService(tv, journal);
+        tv.OnWrite = _ => throw new TimeoutException();
+        var plan = await service.PlanAsync("tv", FixturePackage, default);
+        await ThrowsAsync<TimeoutException>(() => service.ApplyAsync(plan, default));
+        var reopened = new RecoveryJournal(path);
+        var entry = reopened.List().Single();
+        Check(entry.Status == "pending");
+        var restarted = new OptimizationService(tv, reopened);
+        var other = await restarted.PlanAsync("tv", OtherPackage, default);
+        await ThrowsAsync<InvalidOperationException>(() => restarted.ApplyAsync(other, default));
+        Check(tv.Writes.SequenceEqual([EnabledState.DisabledUser]));
+        tv.OnWrite = null;
+        await restarted.RestoreAsync("tv", entry.Id, default);
+        Check(tv.Writes.SequenceEqual([EnabledState.DisabledUser, EnabledState.Default]));
+        Check(reopened.List().Single().Status == "restored");
+    });
+
+    private static Task TestInterruptedRestore() => WithJournal(async (path, journal) =>
+    {
+        var tv = new FakeTv();
+        var service = new OptimizationService(tv, journal);
+        await service.ApplyAsync(await service.PlanAsync("tv", FixturePackage, default), default);
+        var id = journal.List().Single().Id;
+        tv.OnWrite = _ => throw new OperationCanceledException();
+        await ThrowsAsync<OperationCanceledException>(() => service.RestoreAsync("tv", id, default));
+        Check(journal.List().Single().Status == "pending");
+        tv.OnWrite = null;
+        await new OptimizationService(tv, new RecoveryJournal(path)).RestoreAsync("tv", id, default);
+        Check(tv.Writes.Count == 2 && journal.List().Single().Status == "restored");
+    });
+
+    private static Task TestStalePlan() => WithJournal(async (_, journal) =>
+    {
+        var tv = new FakeTv();
+        var service = new OptimizationService(tv, journal);
+        var plan = await service.PlanAsync("tv", FixturePackage, default);
+        tv.Identity = tv.Identity with { Fingerprint = "updated" };
+        await ThrowsAsync<InvalidOperationException>(() => service.ApplyAsync(plan, default));
+        Check(tv.Writes.Count == 0);
+        await service.ApplyAsync(await service.PlanAsync("tv", FixturePackage, default), default);
+        tv.Identity = tv.Identity with { Serial = "other-tv" };
+        await ThrowsAsync<InvalidOperationException>(() => service.RestoreAsync("tv", journal.List().Single().Id, default));
+        Check(tv.Writes.Count == 1);
+    });
+
+    private static Task TestTransfer() => WithJournal(async (path, journal) =>
+    {
+        var tv = new FakeTv();
+        var service = new OptimizationService(tv, journal);
+        await service.ApplyAsync(await service.PlanAsync("tv", FixturePackage, default), default);
+        var output = Path.ChangeExtension(path, ".json");
+        await journal.ExportAsync(output, default);
+        var target = new RecoveryJournal(path + ".imported");
+        Check(await target.ImportAsync(output, default) == 1);
+        Check(await target.ImportAsync(output, default) == 0);
+        Check(target.List().Single().Status == "pending");
+        await new OptimizationService(tv, target).RestoreAsync("tv", target.List().Single().Id, default);
+        Check(target.List().Single().Status == "restored");
+        await File.WriteAllTextAsync(output, """{"Version":2,"Entries":[]}""");
+        await ThrowsAsync<InvalidDataException>(() => target.ImportAsync(output, default));
+    });
+
+    private static async Task WithJournal(Func<string, RecoveryJournal, Task> test)
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, $"Журнал {Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var path = Path.Combine(folder, "recovery.db");
+            await test(path, new(path));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    private static void Check(bool condition)
+    {
+        if (!condition) throw new Exception("Unexpected optimization result");
+    }
+
+    private static void Throws<T>(Action action) where T : Exception
+    {
+        try { action(); }
+        catch (T) { return; }
+        throw new Exception($"Expected {typeof(T).Name}");
+    }
+
+    private static async Task ThrowsAsync<T>(Func<Task> action) where T : Exception
+    {
+        try { await action(); }
+        catch (T) { return; }
+        throw new Exception($"Expected {typeof(T).Name}");
+    }
+
+    private sealed class FakeTv(EnabledState original = EnabledState.Default) : IPackageDevice
+    {
+        private readonly Dictionary<string, EnabledState> states = new() { [FixturePackage] = original };
+        public TvIdentity Identity { get; set; } = new("H1R0", "Virtual TV", "test/fingerprint", "tv-serial", 10);
+        public List<EnabledState> Writes { get; } = [];
+        public Action<EnabledState>? OnWrite { get; set; }
+        public Task<TvIdentity> IdentifyAsync(string id, CancellationToken token) => Task.FromResult(Identity);
+        public Task<PackageState> InspectAsync(string id, TvIdentity identity, string package, CancellationToken token)
+        {
+            var state = states.GetValueOrDefault(package);
+            return Task.FromResult(new PackageState(package, "1|test", state, state != EnabledState.DisabledUser));
+        }
+
+        public Task WriteAsync(string id, int userId, string package, EnabledState state, CancellationToken token)
+        {
+            Check(id == "tv" && userId == 10);
+            states[package] = state;
+            Writes.Add(state);
+            OnWrite?.Invoke(state);
+            return Task.CompletedTask;
+        }
+    }
+}

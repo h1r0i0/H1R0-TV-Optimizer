@@ -1,0 +1,156 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using Microsoft.Win32;
+
+namespace H1R0.TV;
+
+public sealed partial class MainViewModel
+{
+    private readonly RecoveryJournal journal = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "H1R0", "TV Optimizer", "recovery.db"));
+    private OptimizationPlan? plan;
+    private RecoveryEntry? selectedRecovery;
+    private string optimizationPackage = "";
+
+    public ICommand PrepareOptimization { get; private set; } = null!;
+    public ICommand ApplyOptimization { get; private set; } = null!;
+    public ICommand RefreshRecovery { get; private set; } = null!;
+    public ICommand RestoreChange { get; private set; } = null!;
+    public ICommand RestoreLatest { get; private set; } = null!;
+    public ICommand ExportRecovery { get; private set; } = null!;
+    public ICommand ImportRecovery { get; private set; } = null!;
+
+    public IReadOnlyList<RecoveryEntry> RecoveryItems { get; private set; } = [];
+    public RecoveryEntry? SelectedRecovery
+    {
+        get => selectedRecovery;
+        set
+        {
+            if (Set(ref selectedRecovery, value)) CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public string OptimizationPackage
+    {
+        get => optimizationPackage;
+        set
+        {
+            if (!Set(ref optimizationPackage, value)) return;
+            ClearPlan();
+        }
+    }
+
+    public string OptimizationPreview => plan is null ? "Введите идентификатор приложения из раздела «Приложения» и проверьте его." :
+        $"ТВ: {plan.Identity.Manufacturer} {plan.Identity.Model} · {plan.DeviceId}\n" +
+        $"Прошивка: {plan.Identity.Fingerprint}\nПользователь Android: {plan.Identity.UserId}\n" +
+        $"Пакет: {plan.Package.Name}\n" +
+        $"Исходное состояние: {(plan.Package.State == EnabledState.Default ? "по манифесту" : "явно включён")}\n" +
+        "Действие: отключить пакет для указанного пользователя. Приложение перестанет запускаться до отката.";
+
+    private bool ReadyForChange => CanUseAdb && SelectedDevice?.Ready == true;
+
+    private void InitializeOptimization()
+    {
+        PrepareOptimization = new ActionCommand(_ => RunAsync(async token =>
+        {
+            ClearPlan();
+            var target = SelectedDevice!.Id;
+            var package = OptimizationPackage.Trim();
+            var service = new OptimizationService(new AndroidPackageDevice(adb!), journal);
+            var proposed = await service.PlanAsync(target, package, token);
+            if (SelectedDevice?.Id != target || OptimizationPackage.Trim() != package)
+                throw new InvalidOperationException("Выбранное устройство или пакет изменились. Проверьте план повторно.");
+            plan = proposed;
+            Notify(nameof(OptimizationPreview));
+            Status = "Проверьте план перед отключением.";
+        }), _ => ReadyForChange && !string.IsNullOrWhiteSpace(OptimizationPackage));
+
+        ApplyOptimization = new ActionCommand(_ => RunAsync(async token =>
+        {
+            var confirmed = plan!;
+            ClearPlan();
+            try
+            {
+                await new OptimizationService(new AndroidPackageDevice(adb!), journal).ApplyAsync(confirmed, token);
+                SetReport(null);
+                Status = "Пакет отключён. Его исходное состояние сохранено в журнале.";
+            }
+            finally { LoadRecovery(); }
+        }), _ => ReadyForChange && plan is not null && SelectedDevice?.Id == plan.DeviceId);
+
+        RefreshRecovery = new ActionCommand(_ => RunAsync(_ =>
+        {
+            LoadRecovery();
+            Status = $"Записей журнала: {RecoveryItems.Count}.";
+            return Task.CompletedTask;
+        }), _ => active is null);
+
+        RestoreChange = new ActionCommand(_ => RunAsync(async token =>
+        {
+            var entry = SelectedRecovery!;
+            var target = SelectedDevice!.Id;
+            if (ConfirmRecovery(entry)) await RestoreAsync(target, entry, token);
+            else Status = "Восстановление отменено.";
+        }), _ => ReadyForChange && SelectedRecovery is { Status: not "restored" });
+
+        RestoreLatest = new ActionCommand(_ => RunAsync(async token =>
+        {
+            var target = SelectedDevice!.Id;
+            var identity = await new AndroidPackageDevice(adb!).IdentifyAsync(target, token);
+            var entry = journal.List().FirstOrDefault(x => x.Identity == identity && x.Status != "restored")
+                ?? throw new InvalidOperationException("Для этого телевизора и прошивки нет активных записей восстановления.");
+            if (SelectedDevice?.Id != target) throw new InvalidOperationException("Выбор телевизора изменился.");
+            if (ConfirmRecovery(entry)) await RestoreAsync(target, entry, token);
+            else Status = "Восстановление отменено.";
+        }), _ => ReadyForChange);
+
+        ExportRecovery = new ActionCommand(_ => RunAsync(async token =>
+        {
+            var dialog = new SaveFileDialog { Filter = "Журнал H1R0 (*.json)|*.json", FileName = $"h1r0-recovery-{DateTime.Now:yyyyMMdd-HHmmss}.json" };
+            if (dialog.ShowDialog() != true) { Status = "Экспорт отменён."; return; }
+            await journal.ExportAsync(dialog.FileName, token);
+            Status = "Журнал экспортирован.";
+        }), _ => active is null);
+
+        ImportRecovery = new ActionCommand(_ => RunAsync(async token =>
+        {
+            var dialog = new OpenFileDialog { Filter = "Журнал H1R0 (*.json)|*.json", CheckFileExists = true };
+            if (dialog.ShowDialog() != true) { Status = "Импорт отменён."; return; }
+            var count = await journal.ImportAsync(dialog.FileName, token);
+            LoadRecovery();
+            Status = $"Добавлено записей для проверки: {count}.";
+        }), _ => active is null);
+    }
+
+    private static bool ConfirmRecovery(RecoveryEntry entry) => MessageBox.Show(
+        $"Восстановить {entry.Package.Name} на {entry.Identity.Manufacturer} {entry.Identity.Model} для пользователя Android {entry.Identity.UserId}?",
+        "Восстановление", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private async Task RestoreAsync(string id, RecoveryEntry entry, CancellationToken token)
+    {
+        ClearPlan();
+        try
+        {
+            await new OptimizationService(new AndroidPackageDevice(adb!), journal).RestoreAsync(id, entry.Id, token);
+            SetReport(null);
+            Status = "Исходное состояние пакета подтверждено.";
+        }
+        finally { LoadRecovery(); }
+    }
+
+    private void LoadRecovery()
+    {
+        var id = SelectedRecovery?.Id;
+        RecoveryItems = journal.List();
+        Notify(nameof(RecoveryItems));
+        SelectedRecovery = RecoveryItems.FirstOrDefault(x => x.Id == id);
+    }
+
+    private void ClearPlan()
+    {
+        plan = null;
+        Notify(nameof(OptimizationPreview));
+        CommandManager.InvalidateRequerySuggested();
+    }
+}

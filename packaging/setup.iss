@@ -4,7 +4,7 @@
 [Setup]
 AppId={{5B9BA1CA-6713-4340-A81C-A7C89C7EC8E1}
 AppName=H1R0 TV Optimizer
-AppVersion=0.1.0-alpha
+AppVersion=0.2.0-alpha
 AppPublisher=H1R0
 DefaultDirName={localappdata}\Programs\H1R0 TV Optimizer
 DefaultGroupName=H1R0 TV Optimizer
@@ -13,7 +13,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19045
 DisableProgramGroupPage=yes
-OutputBaseFilename=H1R0-TV-Optimizer-0.1.0-alpha-win-x64-setup
+OutputBaseFilename=H1R0-TV-Optimizer-0.2.0-alpha-win-x64-setup
 Compression=lzma2
 SolidCompression=yes
 UninstallDisplayIcon={app}\H1R0.TV.Optimizer.exe

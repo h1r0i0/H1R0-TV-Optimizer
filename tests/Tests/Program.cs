@@ -2,7 +2,7 @@ using H1R0.TV;
 
 if (args is ["--android-tv", var adbPath, var serial])
 {
-    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(4));
     var token = deadline.Token;
     var transport = new AdbProcess(adbPath);
     var client = new AdbClient(transport);
@@ -14,6 +14,26 @@ if (args is ["--android-tv", var adbPath, var serial])
     Check(report.Sections.Single(x => x.Name == "Build fingerprint").Value is not null);
     Check(report.Sections.Single(x => x.Name == "ОЗУ доступно").Value is not null);
     Console.WriteLine("PASS Android TV Emulator: real ADB discovery, diagnostics and package enumeration");
+    var folder = Path.Combine(AppContext.BaseDirectory, $"tv-integration-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(folder);
+    try
+    {
+        var journal = new RecoveryJournal(Path.Combine(folder, "recovery.db"));
+        var device = new AndroidPackageDevice(client);
+        var service = new OptimizationService(device, journal);
+        const string fixture = OptimizationTests.FixturePackage;
+        await Throws<InvalidOperationException>(() => service.PlanAsync(serial, "android", token));
+        var plan = await service.PlanAsync(serial, fixture, token);
+        await service.ApplyAsync(plan, token);
+        Check(journal.List().Single().Status == "applied");
+        var disabled = await device.InspectAsync(serial, plan.Identity, fixture, token);
+        Check(disabled.State == EnabledState.DisabledUser && !disabled.EffectivelyEnabled);
+        await service.RestoreAsync(serial, journal.List().Single().Id, token);
+        Check(await device.InspectAsync(serial, plan.Identity, fixture, token) == plan.Package);
+        Check(journal.List().Single().Status == "restored");
+        Console.WriteLine("PASS Android TV Emulator: package guard, reversible disable and exact rollback");
+    }
+    finally { Directory.Delete(folder, recursive: true); }
     return 0;
 }
 
@@ -125,6 +145,8 @@ var cases = new (string Name, Func<Task> Run)[]
         fake.Verify();
     })
 };
+
+cases = cases.Concat(OptimizationTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var (name, run) in cases)

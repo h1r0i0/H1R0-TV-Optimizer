@@ -2,6 +2,7 @@
 set -euo pipefail
 
 sdk=${ANDROID_HOME:?Android SDK is required}
+build_tools="$sdk/build-tools/36.0.0"
 image='system-images;android-36;android-tv;x86_64'
 name='h1r0-tv'
 serial='emulator-5554'
@@ -10,7 +11,7 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 
 "$tools/sdkmanager" --licenses < <(yes) > /dev/null
-"$tools/sdkmanager" --install emulator platform-tools "$image"
+"$tools/sdkmanager" --install emulator platform-tools platforms\;android-36 build-tools\;36.0.0 "$image"
 "$tools/avdmanager" create avd --force --name "$name" --package "$image" <<< no
 df -h "$ANDROID_AVD_HOME"
 if [ "$(df --output=avail -k "$ANDROID_AVD_HOME" | tail -1)" -lt 8388608 ]; then
@@ -44,6 +45,14 @@ while (( SECONDS < deadline )); do
     if [[ "${boot//$'\r'/}" == 1 ]]; then
         features=$(timeout 10 "$adb" -s "$serial" shell pm list features 2>/dev/null || true)
         if [[ "$features" == *'feature:android.software.leanback'* ]]; then
+            fixture=$(mktemp -d)
+            "$build_tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" \
+                --manifest tests/Tests/AndroidFixture.xml -o "$fixture/unsigned.apk"
+            keytool -genkeypair -keystore "$fixture/test.keystore" -storepass changeit -keypass changeit \
+                -alias fixture -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=H1R0 test fixture'
+            "$build_tools/apksigner" sign --ks "$fixture/test.keystore" --ks-pass pass:changeit \
+                --out "$fixture/fixture.apk" "$fixture/unsigned.apk"
+            "$adb" -s "$serial" install "$fixture/fixture.apk"
             dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial"
             exit 0
         fi
