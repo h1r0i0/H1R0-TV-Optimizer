@@ -5,7 +5,7 @@
     <Grid DockPanel.Dock="Top" Margin="0,0,0,15">
       <StackPanel>
         <TextBlock Text="H1R0 TV Optimizer" FontSize="30" FontWeight="SemiBold"/>
-        <TextBlock Text="Диагностика Android TV и Google TV · 0.3 Alpha" Foreground="{StaticResource Muted}"/>
+        <TextBlock Text="Диагностика Android TV и Google TV · 0.5 Beta" Foreground="{StaticResource Muted}"/>
       </StackPanel>
       <Button Content="Отменить операцию" Command="{Binding Cancel}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
     </Grid>
@@ -130,6 +130,24 @@
           <TextBox Text="{Binding FirmwareReview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
                    VerticalScrollBarVisibility="Auto" AutomationProperties.Name="План исследования прошивки"/>
         </DockPanel>
+      </TabItem>
+      <TabItem Header="Лаунчер">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <TextBlock Text="H1R0 Launcher" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="Смена HOME доступна на проверенном профиле Android TV Emulator. Штатное приложение остаётся включённым." TextWrapping="Wrap" Margin="0,6,0,10"/>
+            <WrapPanel>
+              <Button Content="Установить H1R0 Launcher" Command="{Binding InstallBundledLauncher}"/>
+              <Button Content="Установить APK…" Command="{Binding InstallExternalApk}"/>
+            </WrapPanel>
+            <WrapPanel Margin="0,6,0,8">
+              <Button Content="Пробный запуск" Command="{Binding PreviewHome}"/>
+              <Button Content="Пульт проверен · назначить HOME" Command="{Binding ActivateHome}"/>
+              <Button Content="Вернуть штатный HOME" Command="{Binding RestoreHome}"/>
+            </WrapPanel>
+            <TextBlock Text="{Binding LauncherSummary}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </ScrollViewer>
       </TabItem>
     </TabControl>
   </DockPanel>

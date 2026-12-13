@@ -33,7 +33,8 @@ public sealed class AdbProcess : IAdbTransport
     public async Task<AdbResult> RunAsync(string[] arguments, CancellationToken token, string? input = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        var seconds = arguments is ["-s", _, "install", ..] ? 180 : 15;
+        deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
         token.ThrowIfCancellationRequested();
         var info = new ProcessStartInfo(executable)
         {
@@ -55,7 +56,7 @@ public sealed class AdbProcess : IAdbTransport
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            throw new TimeoutException("ADB не ответил за 15 секунд.");
+            throw new TimeoutException($"ADB не ответил за {seconds} секунд.");
         }
         finally
         {
@@ -155,6 +156,13 @@ public sealed class AdbClient(IAdbTransport transport)
     {
         var result = await ReadAsync(id, token, "getprop", "ro.boot.hardware.revision");
         return result.Success && !string.IsNullOrWhiteSpace(result.Output) ? result.Output.Trim() : null;
+    }
+
+    internal Task<AdbResult> InstallAsync(string id, int user, string path, CancellationToken token)
+    {
+        if (!Serial.IsMatch(id)) throw new ArgumentException("Недопустимый идентификатор устройства.");
+        return transport.RunAsync(["-s", id, "install", "-R", "--user",
+            user.ToString(CultureInfo.InvariantCulture), path], token);
     }
 
     internal async Task<AdbResult> ReadAsync(string id, CancellationToken token, params string[] args)

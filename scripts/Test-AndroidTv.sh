@@ -57,7 +57,10 @@ while (( SECONDS < deadline )); do
             "$build_tools/apksigner" sign --ks "$fixture/test.keystore" --ks-pass pass:changeit \
                 --out "$fixture/fixture.apk" "$fixture/unsigned.apk"
             "$adb" -s "$serial" install "$fixture/fixture.apk"
-            if ! dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial"; then
+            export H1R0_LAUNCHER_KEY_PASSWORD="$(tr -d '-' < /proc/sys/kernel/random/uuid)"
+            pwsh -NoProfile -File scripts/Build-Launcher.ps1 -Output "$fixture/H1R0-Launcher.apk" -Keystore "$fixture/launcher.keystore"
+            unset H1R0_LAUNCHER_KEY_PASSWORD
+            if ! dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial" "$fixture/H1R0-Launcher.apk"; then
                 "$adb" -s "$serial" shell dumpsys package --all-components org.h1r0.tv.fixture >&2
                 exit 1
             fi

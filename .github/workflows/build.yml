@@ -1,4 +1,4 @@
-name: Build 0.3 Alpha
+name: Build 0.5 Beta
 on:
   push:
   pull_request:
@@ -41,10 +41,10 @@ jobs:
         run: ./scripts/Package.ps1 -Inno $env:INNO -SbomTool $env:SBOM_TOOL
       - name: Test installation and portable launch in Cyrillic paths
         shell: pwsh
-        run: ./scripts/Test-Packages.ps1 -ReleasePath ./artifacts/H1R0-TV-Optimizer-0.3.0-alpha
+        run: ./scripts/Test-Packages.ps1 -ReleasePath ./artifacts/H1R0-TV-Optimizer-0.5.0-beta
       - uses: actions/upload-artifact@v6
         if: vars.UPLOAD_BUILD_ARTIFACTS == 'true'
         with:
-          name: H1R0-TV-Optimizer-0.3.0-alpha-win-x64
-          path: artifacts/H1R0-TV-Optimizer-0.3.0-alpha/*
+          name: H1R0-TV-Optimizer-0.5.0-beta-win-x64
+          path: artifacts/H1R0-TV-Optimizer-0.5.0-beta/*
           if-no-files-found: error

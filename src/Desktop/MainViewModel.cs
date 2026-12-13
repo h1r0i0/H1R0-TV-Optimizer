@@ -71,6 +71,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 SetReport(null);
                 ClearPlan();
+                ClearLauncherPreview();
                 FirmwareReview = "Выберите ТВ и источник профилей.";
             }
             CommandManager.InvalidateRequerySuggested();

@@ -1,8 +1,8 @@
 using H1R0.TV;
 
-if (args is ["--android-tv", var adbPath, var serial])
+if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
 {
-    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(6));
     var token = deadline.Token;
     var transport = new AdbProcess(adbPath);
     var client = new AdbClient(transport);
@@ -41,6 +41,18 @@ if (args is ["--android-tv", var adbPath, var serial])
         Check(await device.InspectAsync(serial, plan.Identity, fixture, token) == plan.Package);
         Check(journal.List().Single().Status == "restored");
         Console.WriteLine("PASS Android TV Emulator: package guard, reversible disable and exact rollback");
+        var home = new HomeSwitcher(client, journal, Path.Combine(folder, "homes"));
+        await home.InstallAsync(serial, launcherApk, token);
+        var trial = await home.PreviewAsync(serial, launcherApk, token);
+        await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
+        await home.ActivateAsync(trial, token);
+        await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
+        var reopened = new HomeSwitcher(client, new RecoveryJournal(Path.Combine(folder, "recovery.db")), Path.Combine(folder, "homes"));
+        await reopened.RestoreAsync(serial, token);
+        var stock = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "activity", "activities"], token);
+        Check(stock.Success && HomeSwitcher.ForegroundMatches(stock.Output, trial.Identity.UserId, trial.Original));
+        Check(!Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Any());
+        Console.WriteLine("PASS Android TV Emulator: launcher install, D-pad focus, HOME switch and stock restoration");
     }
     finally { Directory.Delete(folder, recursive: true); }
     return 0;
@@ -48,6 +60,16 @@ if (args is ["--android-tv", var adbPath, var serial])
 
 var cases = new (string Name, Func<Task> Run)[]
 {
+    ("HOME component parsing enforces shell-safe canonical names and exact foreground user", () =>
+    {
+        Check(HomeSwitcher.TryNormalize("org.h1r0.tv.launcher/org.h1r0.tv.launcher.HomeActivity", out var home));
+        Check(home == HomeSwitcher.LauncherComponent);
+        Check(!HomeSwitcher.TryNormalize("org.h1r0.tv.launcher/.Home;id", out _));
+        const string dump = "topResumedActivity=ActivityRecord{abcd u10 org.h1r0.tv.launcher/.HomeActivity t1}";
+        Check(HomeSwitcher.ForegroundMatches(dump, 10, HomeSwitcher.LauncherComponent));
+        Check(!HomeSwitcher.ForegroundMatches(dump, 0, HomeSwitcher.LauncherComponent));
+        return Task.CompletedTask;
+    }),
     ("SQLite persists the selected ADB path with Unicode and spaces", async () =>
     {
         var path = Path.Combine(AppContext.BaseDirectory, $"Параметры {Guid.NewGuid():N}.db");
@@ -165,6 +187,38 @@ foreach (var (name, run) in cases)
 }
 Console.WriteLine($"{cases.Length - failures}/{cases.Length} passed");
 return failures == 0 ? 0 : 1;
+
+static async Task VerifyLauncherNavigation(IAdbTransport adb, string id, int user, CancellationToken token)
+{
+    async Task<AdbResult> Shell(params string[] args) =>
+        await adb.RunAsync(["-s", id, "shell", .. args], token);
+
+    async Task<string> Focused()
+    {
+        const string path = "/data/local/tmp/h1r0-launcher-test.xml";
+        var dump = await Shell("uiautomator", "dump", path);
+        Check(dump.Success && dump.Output.Contains(path, StringComparison.Ordinal));
+        var tree = await Shell("cat", path);
+        Check(tree.Success);
+        var nodes = System.Xml.Linq.XDocument.Parse(tree.Output).Descendants("node").ToArray();
+        Check(nodes.Any(node => (string?)node.Attribute("text") == "H1R0 Launcher"));
+        return nodes.First(node => (string?)node.Attribute("focused") == "true" &&
+            (string?)node.Attribute("package") == HomeSwitcher.LauncherPackage).Attribute("bounds")!.Value;
+    }
+
+    var activity = await Shell("dumpsys", "activity", "activities");
+    Check(activity.Success && HomeSwitcher.ForegroundMatches(activity.Output, user, HomeSwitcher.LauncherComponent));
+    Check((await Shell("input", "keyevent", "KEYCODE_DPAD_UP")).Success);
+    var before = await Focused();
+    Check((await Shell("input", "keyevent", "KEYCODE_DPAD_RIGHT")).Success);
+    var after = await Focused();
+    if (after == before)
+    {
+        Check((await Shell("input", "keyevent", "KEYCODE_DPAD_LEFT")).Success);
+        after = await Focused();
+    }
+    Check(after != before);
+}
 
 static void Check(bool condition)
 {
