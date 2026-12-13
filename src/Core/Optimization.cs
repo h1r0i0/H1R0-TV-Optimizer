@@ -121,18 +121,36 @@ public static partial class PackageProtection
             throw new InvalidOperationException("Проверку роли приложения невозможно подтвердить на этой прошивке.");
 
         var reference = new Regex($@"(?<![A-Za-z0-9_.]){Regex.Escape(name)}(?![A-Za-z0-9_.])");
-        if (new[] { homes, roles, policy, settings }.Any(reference.IsMatch) ||
-            ProtectedDetail().IsMatch(dump))
-            throw new InvalidOperationException("Пакет выполняет защищённую роль или предоставляет компоненты, от которых могут зависеть другие приложения.");
-
+        foreach (var (source, text) in new[] { ("HOME", homes), ("роли", roles), ("политика устройства", policy), ("системные настройки", settings) })
+        {
+            if (reference.IsMatch(text))
+                throw new InvalidOperationException($"Пакет защищён. Найдена ссылка в разделе «{source}».");
+        }
+        var component = ProtectedDetail().Match(dump);
+        if (component.Success)
+            throw new InvalidOperationException($"Пакет защищён. Package Manager указал признак «{component.Value.Trim()}».");
         var headers = PackageHeader().Matches(dump);
         if (headers.Count != 1 || headers[0].Groups[1].Value != name)
             throw new InvalidOperationException("Package Manager не подтвердил точный пакет.");
         var details = dump[headers[0].Index..];
         var path = CodePath().Match(details);
         var version = Version().Match(details);
-        var installed = InstalledTime().Match(details);
-        var userState = Regex.Match(details, $@"(?m)^\s*User {user}:[^\r\n]*\binstalled=true\b[^\r\n]*\benabled=([013])\b");
+        var users = UserHeader().Matches(details);
+        var scopedUser = user.ToString(CultureInfo.InvariantCulture);
+        var scope = users.Select((match, index) => (match, index))
+            .Where(item => item.match.Groups[1].Value == scopedUser).ToArray();
+        if (scope.Length != 1)
+            throw new InvalidOperationException("Package Manager не подтвердил точного пользователя пакета.");
+        var (header, userIndex) = scope[0];
+        var afterHeader = header.Index + header.Length;
+        var endOfUser = userIndex + 1 < users.Count ? users[userIndex + 1].Index : details.Length;
+        var installed = InstalledTime().Match(details[afterHeader..endOfUser]);
+        if (!installed.Success) installed = InstalledTime().Match(details[..users[0].Index]);
+        var stateLine = header.Groups[2].Value;
+        var userState = Regex.Match(stateLine, @"\benabled=([013])\b");
+        if (!Regex.IsMatch(stateLine, @"\binstalled=true\b") ||
+            Regex.IsMatch(stateLine, @"\b(?:hidden|suspended)=true\b"))
+            throw new InvalidOperationException("Пакет скрыт, приостановлен или отсутствует у выбранного пользователя.");
         if (!path.Success || !version.Success || !installed.Success || !userState.Success)
             throw new InvalidOperationException("Не удалось установить происхождение пакета или точное состояние пользователя Android.");
         return new(name, $"{version.Groups[1].Value}|{installed.Groups[1].Value}|{path.Groups[1].Value}",
@@ -147,6 +165,8 @@ public static partial class PackageProtection
     private static partial Regex CodePath();
     [GeneratedRegex(@"(?m)^\s*versionCode=([0-9]+)\b")]
     private static partial Regex Version();
+    [GeneratedRegex(@"(?m)^[ \t]*User ([0-9]+):([^\r\n]*)")]
+    private static partial Regex UserHeader();
     [GeneratedRegex(@"(?m)^\s*firstInstallTime=([^\r\n]+)")]
     private static partial Regex InstalledTime();
     [GeneratedRegex(@"(?im)^\s*(?:Service Resolver Table:|Receiver Resolver Table:|Registered ContentProviders:|ContentProvider Authorities:|Instrumentation:|sharedUser=|sharedUserId=|usesStaticLibraries:|libraryNames:)|\b(?:SYSTEM|PRIVILEGED|PERSISTENT|BIND_[A-Z_]+|WRITE_SECURE_SETTINGS|MANAGE_DEVICE_POLICY[A-Z_]*|REQUEST_INSTALL_PACKAGES)\b")]

@@ -53,7 +53,10 @@ while (( SECONDS < deadline )); do
             "$build_tools/apksigner" sign --ks "$fixture/test.keystore" --ks-pass pass:changeit \
                 --out "$fixture/fixture.apk" "$fixture/unsigned.apk"
             "$adb" -s "$serial" install "$fixture/fixture.apk"
-            dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial"
+            if ! dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial"; then
+                "$adb" -s "$serial" shell dumpsys package org.h1r0.tv.fixture >&2
+                exit 1
+            fi
             exit 0
         fi
     fi

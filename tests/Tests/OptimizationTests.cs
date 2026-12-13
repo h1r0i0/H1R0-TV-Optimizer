@@ -31,10 +31,13 @@ internal static class OptimizationTests
               Package [{FixturePackage}] (feed):
                 codePath=/data/app/fixture
                 versionCode=1 minSdk=28
+                User 0: installed=true hidden=false enabled=1
+                  firstInstallTime=2025-01-01 09:00:00
                 User 10: installed=true hidden=false enabled=0
                   firstInstallTime=2026-12-13 12:00:00
             """;
-        Check(PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles, Policy, Settings).State == EnabledState.Default);
+        var scoped = PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles, Policy, Settings);
+        Check(scoped.State == EnabledState.Default && scoped.Revision.Contains("2026-12-13"));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, "Unknown command", Roles, Policy, Settings));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles, Policy, $"default_input_method={FixturePackage}/.Ime"));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles + $" {FixturePackage}", Policy, Settings));
