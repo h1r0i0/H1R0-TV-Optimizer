@@ -196,18 +196,47 @@ static async Task VerifyLauncherNavigation(IAdbTransport adb, string id, int use
     async Task<string> Focused()
     {
         const string path = "/data/local/tmp/h1r0-launcher-test.xml";
-        var dump = await Shell("uiautomator", "dump", path);
-        Check(dump.Success && dump.Output.Contains(path, StringComparison.Ordinal));
-        var tree = await Shell("cat", path);
-        Check(tree.Success);
-        var nodes = System.Xml.Linq.XDocument.Parse(tree.Output).Descendants("node").ToArray();
-        Check(nodes.Any(node => (string?)node.Attribute("text") == "H1R0 Launcher"));
-        return nodes.First(node => (string?)node.Attribute("focused") == "true" &&
-            (string?)node.Attribute("package") == HomeSwitcher.LauncherPackage).Attribute("bounds")!.Value;
+        string evidence = "No UI snapshot";
+        // UIAutomator may briefly capture a transition, a system window or an
+        // earlier focus state. Require the actual launcher and a focused control,
+        // never accept another package or skip the assertion.
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            await Shell("rm", "-f", path);
+            var dump = await Shell("uiautomator", "dump", path);
+            if (dump.Success && dump.Output.Contains(path, StringComparison.Ordinal))
+            {
+                var tree = await Shell("cat", path);
+                if (tree.Success)
+                {
+                    try
+                    {
+                        var nodes = System.Xml.Linq.XDocument.Parse(tree.Output).Descendants("node").ToArray();
+                        var own = nodes.Where(node => (string?)node.Attribute("package") == HomeSwitcher.LauncherPackage).ToArray();
+                        var focused = own.SingleOrDefault(node => (string?)node.Attribute("focused") == "true");
+                        var bounds = (string?)focused?.Attribute("bounds");
+                        var activity = await Shell("dumpsys", "activity", "activities");
+                        if (activity.Success && HomeSwitcher.ForegroundMatches(activity.Output, user, HomeSwitcher.LauncherComponent) &&
+                            own.Any(node => (string?)node.Attribute("text") == "H1R0 Launcher") &&
+                            !string.IsNullOrWhiteSpace(bounds) && (string?)focused?.Attribute("focusable") == "true")
+                            return bounds;
+                        evidence = $"UI packages: {string.Join(", ", nodes.Select(node => (string?)node.Attribute("package")).Distinct())}; " +
+                            $"launcher nodes: {own.Length}; focused: {(string?)focused?.Attribute("text")}; bounds: {bounds}";
+                    }
+                    catch (System.Xml.XmlException ex) { evidence = $"Invalid UI XML: {ex.Message}"; }
+                }
+                else evidence = $"Cannot read UI snapshot: {tree.Output}";
+            }
+            else evidence = $"UIAutomator: {dump.Output}";
+            if (attempt < 3) await Task.Delay(350, token);
+        }
+        throw new InvalidOperationException($"Launcher UI/focus was not verified: {evidence}");
     }
 
     var activity = await Shell("dumpsys", "activity", "activities");
     Check(activity.Success && HomeSwitcher.ForegroundMatches(activity.Output, user, HomeSwitcher.LauncherComponent));
+    var initial = await Focused();
     Check((await Shell("input", "keyevent", "KEYCODE_DPAD_UP")).Success);
     var before = await Focused();
     Check((await Shell("input", "keyevent", "KEYCODE_DPAD_RIGHT")).Success);
@@ -217,7 +246,9 @@ static async Task VerifyLauncherNavigation(IAdbTransport adb, string id, int use
         Check((await Shell("input", "keyevent", "KEYCODE_DPAD_LEFT")).Success);
         after = await Focused();
     }
-    Check(after != before);
+    if (after == before)
+        throw new InvalidOperationException($"D-pad did not move focus: initial={initial}; before={before}; after={after}");
+    Console.WriteLine($"PASS Launcher D-pad focus: {before} -> {after}");
 }
 
 static void Check(bool condition)

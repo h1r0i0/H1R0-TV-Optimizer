@@ -75,6 +75,8 @@ public final class HomeActivity extends Activity {
         title.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = text("H1R0 Launcher", 30);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         title.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         TextClock clock = new TextClock(this);
         clock.setFormat24Hour("HH:mm");
@@ -94,6 +96,13 @@ public final class HomeActivity extends Activity {
             selectedApp = null;
             render();
         }), weighted());
+        // Keep D-pad horizontal movement inside the visible toolbar instead of
+        // relying on geometric focus search between unrelated app rows.
+        for (int i = 0; i < toolbar.getChildCount(); i++) {
+            View item = toolbar.getChildAt(i);
+            item.setNextFocusLeftId(toolbar.getChildAt(Math.max(0, i - 1)).getId());
+            item.setNextFocusRightId(toolbar.getChildAt(Math.min(toolbar.getChildCount() - 1, i + 1)).getId());
+        }
         content.addView(toolbar);
 
         ScrollView scroll = new ScrollView(this);
@@ -148,7 +157,10 @@ public final class HomeActivity extends Activity {
         hint.setTextColor(Color.parseColor("#C4B8D3"));
         content.addView(hint);
         setContentView(root);
-        (initial == null ? settings : initial).requestFocus();
+        View firstFocus = initial == null ? settings : initial;
+        if (!firstFocus.requestFocus()) {
+            root.post(() -> { if (!root.hasFocus()) firstFocus.requestFocus(); });
+        }
     }
 
     private List<ResolveInfo> apps() {
@@ -239,6 +251,9 @@ public final class HomeActivity extends Activity {
 
     private Button action(CharSequence label, Runnable execute) {
         Button button = new Button(this);
+        button.setId(View.generateViewId());
+        button.setFocusable(true);
+        button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         button.setText(label);
         button.setAllCaps(false);
         button.setTextColor(Color.WHITE);

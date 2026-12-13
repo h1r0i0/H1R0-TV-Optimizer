@@ -60,8 +60,15 @@ while (( SECONDS < deadline )); do
             export H1R0_LAUNCHER_KEY_PASSWORD="$(tr -d '-' < /proc/sys/kernel/random/uuid)"
             pwsh -NoProfile -File scripts/Build-Launcher.ps1 -Output "$fixture/H1R0-Launcher.apk" -Keystore "$fixture/launcher.keystore"
             unset H1R0_LAUNCHER_KEY_PASSWORD
+            # Keep the disposable test TV awake while inspecting actual D-pad focus.
+            "$adb" -s "$serial" shell svc power stayon true
+            "$adb" -s "$serial" shell input keyevent KEYCODE_WAKEUP
             if ! dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial" "$fixture/H1R0-Launcher.apk"; then
-                "$adb" -s "$serial" shell dumpsys package --all-components org.h1r0.tv.fixture >&2
+                "$adb" -s "$serial" shell dumpsys activity activities >&2 || true
+                "$adb" -s "$serial" shell dumpsys window windows >&2 || true
+                "$adb" -s "$serial" logcat -d -t 200 AndroidRuntime:E ActivityTaskManager:I '*:S' >&2 || true
+                "$adb" -s "$serial" shell cat /data/local/tmp/h1r0-launcher-test.xml >&2 || true
+                "$adb" -s "$serial" shell dumpsys package --all-components org.h1r0.tv.fixture >&2 || true
                 exit 1
             fi
             exit 0
