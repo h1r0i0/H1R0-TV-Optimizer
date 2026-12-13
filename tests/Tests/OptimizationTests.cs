@@ -35,6 +35,8 @@ internal static class OptimizationTests
                   firstInstallTime=2025-01-01 09:00:00
                 User 10: installed=true hidden=false enabled=0
                   firstInstallTime=2026-12-13 12:00:00
+            Queries:
+              system apps queryable: false
             Domain verification state:
                 User 10:
             """;
@@ -49,6 +51,8 @@ internal static class OptimizationTests
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes, Roles + $" {FixturePackage}", Policy, Settings));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, dump, Homes + $"\n  {FixturePackage}/.Home", Roles, Policy, Settings));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10, "Service Resolver Table:\n" + dump, Homes, Roles, Policy, Settings));
+        Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 10,
+            dump.Replace("versionCode=1", "pkgFlags=[ ALLOW_BACKUP SYSTEM ]\n    versionCode=1"), Homes, Roles, Policy, Settings));
         Throws<InvalidOperationException>(() => PackageProtection.Inspect(FixturePackage, 11, dump, Homes, Roles, Policy, Settings));
         return Task.CompletedTask;
     }

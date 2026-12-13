@@ -175,6 +175,9 @@ public static partial class PackageProtection
     private static partial Regex UserHeader();
     [GeneratedRegex(@"(?m)^\s*firstInstallTime=([^\r\n]+)")]
     private static partial Regex InstalledTime();
-    [GeneratedRegex(@"(?im)^\s*(?:Service Resolver Table:|Receiver Resolver Table:|Registered ContentProviders:|ContentProvider Authorities:|Instrumentation:|services:|receivers:|providers:|instrumentations:|sharedUser=|sharedUserId=|usesStaticLibraries:|libraryNames:)|\b(?:SYSTEM|PRIVILEGED|PERSISTENT|BIND_[A-Z_]+|WRITE_SECURE_SETTINGS|MANAGE_DEVICE_POLICY[A-Z_]*|REQUEST_INSTALL_PACKAGES)\b")]
+    [GeneratedRegex(
+        @"(?m)^[ \t]*(?:Service Resolver Table:|Receiver Resolver Table:|Registered ContentProviders:|ContentProvider Authorities:|Instrumentation:|services:|receivers:|providers:|instrumentations:|sharedUser=|sharedUserId=|usesStaticLibraries:|libraryNames:)" +
+        @"|^[ \t]*(?:flags|pkgFlags|privateFlags|privatePkgFlags)=\[[^\r\n\]]*\b(?:SYSTEM|PRIVILEGED|PERSISTENT)\b" +
+        @"|^[ \t]*android\.permission\.(?:BIND_[A-Z_]+|WRITE_SECURE_SETTINGS|MANAGE_DEVICE_POLICY[A-Z_]*|REQUEST_INSTALL_PACKAGES)\b")]
     private static partial Regex ProtectedDetail();
 }
