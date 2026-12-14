@@ -155,6 +155,9 @@ internal static class AndroidCapabilityTests
         Check(!AndroidCapabilities.HasKiBStorage(data));
         Check(AndroidCapabilities.ParseAvailableStorage("12800:4096") == 50);
         Check(AndroidCapabilities.ParseAvailableStorage("12800:0") is null);
+        Check(AndroidCapabilities.HasToolboxStorage("Filesystem Size Used Free Blksize\r\n/data 1.0G 512M 512M 4096"));
+        Check(AndroidCapabilities.HasToolboxStorage("/data: 2048K total, 1024K used, 1024K available (block size 4096)"));
+        Check(!AndroidCapabilities.HasToolboxStorage("Filesystem Size Used Free Blksize\n/system 1.0G 512M 512M 4096"));
         return Task.CompletedTask;
     }
 

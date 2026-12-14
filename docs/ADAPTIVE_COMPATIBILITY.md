@@ -45,3 +45,7 @@
 Для повторения на уже запущенном авторизованном образе: `dotnet run --project tests/Tests -c Release -- --android-capabilities <adb> <serial> <SDK>`. Отдельный сценарий CI выходит после read-only пробы и не устанавливает APK.
 
 Основа движка и тестов перенесена из `c4bac073`, закрепление транспорта из `5d45dc9`. Справочники [Android Debug Bridge](https://developer.android.com/tools/adb) и [Android Virtual Device](https://developer.android.com/studio/run/managing-avds).
+
+### Дополнительные legacy-образы
+
+В официальном [каталоге SDK Android TV](https://dl.google.com/android/repository/sys-img/android-tv/sys-img2-3.xml) есть x86-образы API 21 и API 25. Режим `legacy` отдельного workflow прогоняет их с теми же обязательными проверками чтения. Для старого `df` добавлены точные разборы вывода Android Toolbox, включая явные размерности и проверку пути `/data`. [AOSP Android Toolbox df](https://android.googlesource.com/platform/system/core/+/android-6.0.0_r1/toolbox/df.c)

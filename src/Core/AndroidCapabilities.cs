@@ -152,7 +152,8 @@ public sealed class AndroidCapabilities(AdbClient adb)
         await Probe("network-ipv6-routes", HasRouteRows, ["ip", "-6", "route", "show"]);
         await Probe("memory", value => Regex.IsMatch(value, @"(?m)^MemTotal:\s+[1-9]\d*\s+kB\b"),
             ["cat", "/proc/meminfo"]);
-        await Probe("storage", value => HasKiBStorage(value) || ParseAvailableStorage(value) is not null,
+        await Probe("storage", value => HasKiBStorage(value) || HasToolboxStorage(value) ||
+            ParseAvailableStorage(value) is not null,
             ["df", "-k", "/data"], ["df", "-P", "-k", "/data"],
             ["stat", "-f", "-c", "%a:%S", "/data"], ["df", "/data"]);
         await Probe("cpu", value => PerformanceSampler.ParseCpu(value) is not null, ["cat", "/proc/stat"]);
@@ -201,6 +202,16 @@ public sealed class AndroidCapabilities(AdbClient adb)
     internal static bool HasKiBStorage(string output) =>
         Regex.IsMatch(output, @"\AFilesystem[ \t]+(?:1K|1024)-blocks\b", RegexOptions.IgnoreCase) &&
         PerformanceSampler.ParseStorage(output) is not null;
+
+    internal static bool HasToolboxStorage(string output)
+    {
+        if (Regex.IsMatch(output, @"\A/data:\s+\d+K total,\s+\d+K used,\s+\d+K available \(block size [1-9]\d*\)\z"))
+            return true;
+        var lines = AdbClient.Lines(output);
+        return lines.Length > 1 && Regex.IsMatch(lines[0], @"\AFilesystem\s+Size\s+Used\s+Free\s+Blksize\z") &&
+            lines.Skip(1).Count(line =>
+                Regex.IsMatch(line, @"\A/data[ \t]+(?:\d+(?:\.\d+)?[KMGT][ \t]+){3}[1-9]\d*\z")) == 1;
+    }
 
     internal static double? ParseAvailableStorage(string output)
     {
