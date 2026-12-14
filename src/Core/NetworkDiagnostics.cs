@@ -63,21 +63,50 @@ public sealed partial class NetworkDiagnostics(AdbClient adb)
 
     private static string? DefaultNetworkValidation(string? output)
     {
+        var (agent, hasDefault) = FindDefaultNetwork(output);
+        if (hasDefault == false) return "Нет активной сети по умолчанию";
+        return IsValidated(agent) switch
+        {
+            true => "Android подтвердил доступ в интернет на сети по умолчанию",
+            false => "Android не подтвердил доступ в интернет на сети по умолчанию",
+            _ => null
+        };
+    }
+
+    internal static bool HasVerifiedPrivateDns(string? output, string host)
+    {
+        var (agent, _) = FindDefaultNetwork(output);
+        return IsValidated(agent) == true &&
+            agent!.Contains("UsePrivateDns: true", StringComparison.Ordinal) &&
+            Regex.IsMatch(agent!, $@"\bPrivateDnsServerName:\s*{Regex.Escape(host)}(?=\s|[\]}}])",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) &&
+            Regex.IsMatch(agent!, @"\bValidatedPrivateDnsAddresses:\s*\[\s*[^\]\s]");
+    }
+
+    private static bool? IsValidated(string? agent)
+    {
+        if (agent is null) return null;
+        var capabilities = NativeCapabilities().Match(agent);
+        return capabilities.Success
+            ? capabilities.Groups[1].Value.Split('&', StringSplitOptions.TrimEntries).Contains("VALIDATED", StringComparer.Ordinal)
+            : null;
+    }
+
+    private static (string? Agent, bool? HasDefault) FindDefaultNetwork(string? output)
+    {
         var lines = AdbClient.Lines(output ?? "");
         var defaults = lines.Where(line => line.StartsWith("Active default network: ", StringComparison.Ordinal)).ToArray();
-        if (defaults.Length != 1) return null;
+        if (defaults.Length != 1) return (null, null);
         var id = defaults[0]["Active default network: ".Length..];
-        if (id == "none") return "Нет активной сети по умолчанию";
-        if (!uint.TryParse(id, out _)) return null;
+        if (id == "none") return (null, false);
+        if (!uint.TryParse(id, out _)) return (null, null);
         var agents = lines.Where(line => line.StartsWith("NetworkAgentInfo{", StringComparison.Ordinal) &&
             line.Contains($"network{{{id}}}", StringComparison.Ordinal)).ToArray();
-        if (agents.Length != 1) return null;
-        var capabilities = NativeCapabilities().Match(agents[0]);
-        if (!capabilities.Success) return null;
-        return capabilities.Groups[1].Value.Split('&', StringSplitOptions.TrimEntries).Contains("VALIDATED", StringComparer.Ordinal)
-            ? "Android подтвердил доступ в интернет на сети по умолчанию"
-            : "Android не подтвердил доступ в интернет на сети по умолчанию";
+        return (agents.Length == 1 ? agents[0] : null, true);
     }
+
+    internal static bool HasValidatedInternet(string? output) => IsValidated(FindDefaultNetwork(output).Agent) == true;
+    internal static bool IsValidHostname(string value) => ValidHostname().IsMatch(value);
 
     [GeneratedRegex(@"\bCapabilities:\s*([A-Z0-9_&]+)(?:\s|\])")]
     private static partial Regex NativeCapabilities();

@@ -36,6 +36,7 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
             !File.Exists(path) || new FileInfo(path).Length is <= 0 or > 512L * 1024 * 1024)
             throw new ArgumentException("Выберите локальный APK размером до 512 МиБ.");
         var identity = await android.IdentifyAsync(id, token);
+        journal.RequireNoPendingOtherModules(identity);
         if (File.Exists(RecoveryPath(identity)))
             throw new InvalidOperationException("Сначала верните штатный HOME: установка APK заблокирована, пока существует запись восстановления.");
         await VerifyIdentity(id, identity, token);
@@ -97,6 +98,9 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         if (identity != preview.Identity || await CurrentHome(preview.DeviceId, identity.UserId, token) != preview.Original)
             throw new InvalidOperationException("Телевизор, пользователь или штатный HOME изменился. Повторите пробный запуск.");
         await VerifyInstance(preview.DeviceId, identity.UserId, preview.InstanceHash, token);
+        journal.RequireNoPendingOtherModules(identity);
+        if (journal.ReadDns(identity.Serial) is not null)
+            throw new InvalidOperationException("Сначала верните исходный DNS перед сменой HOME.");
         var path = RecoveryPath(identity);
         if (File.Exists(path)) throw new InvalidOperationException("Сначала завершите ожидающее восстановление.");
         await CheckStock(preview.DeviceId, identity, preview.Original, token);
@@ -444,30 +448,38 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
 
     private async Task StartResolvedHome(string id, int user, string expected, CancellationToken token)
     {
-        var settings = await Shell(id, token, "am", "start", "-W", "--user", User(user), "-a", "android.settings.SETTINGS");
-        if (!AdbClient.Lines(settings).Contains("Status: ok") ||
-            ForegroundMatches(await Shell(id, token, "dumpsys", "activity", "activities"), user, expected))
-            throw new InvalidOperationException("Не удалось перейти с HOME в настройки для проверки кнопки.");
+        var resolved = await Shell(id, token, "cmd", "package", "resolve-activity", "--brief", "--user", User(user),
+            "-a", "android.settings.SETTINGS");
+        var component = AdbClient.Lines(resolved).LastOrDefault();
+        if (component is null || !TryNormalize(component, out var settings) || settings == expected ||
+            settings.EndsWith("ResolverActivity", StringComparison.Ordinal))
+            throw new InvalidOperationException("Android не подтвердил компонент настроек для проверки HOME.");
+        var response = await Shell(id, token, "am", "start", "--user", User(user), "-a", "android.settings.SETTINGS", "-n", settings);
+        if (!AdbClient.Lines(response).Any(x => x.StartsWith("Starting: Intent", StringComparison.Ordinal)))
+            throw new InvalidOperationException("Android не принял запуск настроек.");
+        await CheckForeground(id, user, settings, token);
         await Shell(id, token, "input", "keyevent", "KEYCODE_HOME");
         await CheckForeground(id, user, expected, token);
     }
 
     private async Task StartAndCheck(string id, int user, string component, CancellationToken token, bool preview = false)
     {
-        var output = await Shell(id, token, "am", "start", "-W", "--user", User(user), "-a", "android.intent.action.MAIN",
+        // ActivityManager's -W may hang even when the activity becomes visible.
+        // Send once and require the actual resumed component, not just acceptance.
+        var output = await Shell(id, token, "am", "start", "--user", User(user), "-a", "android.intent.action.MAIN",
             "-c", preview ? "android.intent.category.LEANBACK_LAUNCHER" : "android.intent.category.HOME", "-n", component);
-        if (!AdbClient.Lines(output).Contains("Status: ok"))
-            throw new InvalidOperationException("Android не подтвердил запуск домашнего экрана.");
+        if (!AdbClient.Lines(output).Any(x => x.StartsWith("Starting: Intent", StringComparison.Ordinal)))
+            throw new InvalidOperationException("Android не принял запуск домашнего экрана.");
         await CheckForeground(id, user, component, token);
     }
 
     private async Task CheckForeground(string id, int user, string component, CancellationToken token)
     {
-        for (int attempt = 0; attempt < 8; attempt++)
+        for (int attempt = 0; attempt < 20; attempt++)
         {
             var output = await Shell(id, token, "dumpsys", "activity", "activities");
             if (ForegroundMatches(output, user, component)) return;
-            if (attempt < 7) await Task.Delay(500, token);
+            if (attempt < 19) await Task.Delay(750, token);
         }
         throw new InvalidOperationException("Домашний экран не стал активным. Откройте пробный запуск и проверьте пульт.");
     }

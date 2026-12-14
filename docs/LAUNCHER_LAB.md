@@ -136,3 +136,20 @@ may be identical on a cloned data partition. Legacy records must be kept
 for manual review, not silently deleted or migrated. Physical-device
 isolation and release approval remain blocked. New CI pending.
 Reference: https://developer.android.com/reference/android/provider/Settings.Secure#ANDROID_ID
+
+## Combined DNS/AI/dashboard integration and coordination
+
+Merged main 334d77b (DNS, AI, app timing and dashboard) into the launcher
+branch. The 38/38 Windows result at d8979f4 and 37/37 main result at
+f0a6269 are separate; the combined revision needs fresh testing.
+Android at d8979f4 timed out at the second preview with am start -W.
+HOME now starts activities once without -W and polls the exact resumed
+component, including resolved Settings before the HOME key. No retry of
+mutation; failure remains failure. New package mutations are blocked when
+there is a HOME journal in the production sibling home directory, including
+legacy/unreadable records; HOME activation and APK installation also check
+pending DNS and package recovery. Explicit rollback remains available.
+The cross-module guard is intentionally conservative. The test-only HOME
+folder may differ; production modules share the existing recovery.db/home
+layout. Durable clone identity, legacy migration and reboot persistence
+remain unverified. No changes to main or stable release.

@@ -74,9 +74,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 ClearLauncherPreview();
                 ClearPerformance();
                 NetworkSections = [];
+                ClearDnsPlan();
                 FirmwareReview = "Выберите ТВ и источник профилей.";
                 OtaReport = "Выберите локальный ZIP Android OTA.";
             }
+            RefreshDashboard();
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -265,9 +267,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void SetReport(Report? value)
     {
         report = value;
+        lastDiagnosticAt = value is null ? null : DateTimeOffset.Now;
+        RefreshDashboard();
         Notify(nameof(Sections));
         Notify(nameof(FilteredPackages));
         Notify(nameof(ReportOwner));
+        Notify(nameof(AiPreview));
+        Notify(nameof(PackageExplanation));
+        AiResult = "";
     }
 
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)

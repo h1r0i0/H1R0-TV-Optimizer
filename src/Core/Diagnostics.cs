@@ -8,7 +8,9 @@ public record DiagnosticSection(string Name, string? Value)
 {
     public string Display => Value ?? "Недоступно";
 }
-public record Report(IReadOnlyList<DiagnosticSection> Sections, IReadOnlyList<PackageInfo> Packages);
+public record Report(IReadOnlyList<DiagnosticSection> Sections, IReadOnlyList<PackageInfo> Packages, DiagnosticEvidence? Evidence = null);
+public sealed record DiagnosticEvidence(bool? AnrObserved, bool? WatchdogObserved, bool? KernelPanicReported,
+    bool? AvailableMemoryUnder256MiB, bool? FreeStorageUnder512MiB);
 
 public interface IDeviceDiagnostics
 {
@@ -91,7 +93,14 @@ public sealed class AndroidDiagnostics(AdbClient adb) : IDeviceDiagnostics
         else sections.Add(new("Список пакетов", null));
         if (!await adb.IsReadyAsync(device.Id, token))
             throw new InvalidOperationException("Связь потеряна. Повторите подключение и диагностику.");
-        return new(sections, packages);
+        var (anr, watchdog) = FailureSignals(errors);
+        var boot = bootReason?.Split(',', 2)[0].ToLowerInvariant();
+        return new(sections, packages, new(
+            errors is null ? null : anr > 0,
+            boot == "watchdog" || watchdog ? true : errors is null && boot is null ? null : false,
+            boot is null ? null : boot == "kernel_panic",
+            PerformanceSampler.ParseMemory(memory) is { } available ? available < 256 : null,
+            PerformanceSampler.ParseStorage(storage) is { } disk ? disk < 512 : null));
     }
 
     private static string? Memory(string? output, string key)
@@ -115,15 +124,21 @@ public sealed class AndroidDiagnostics(AdbClient adb) : IDeviceDiagnostics
                 signals.Add("Android указал аварийную остановку ядра при загрузке.");
                 break;
         }
-        var lines = AdbClient.Lines(log ?? "");
-        var anr = lines.Count(line => line.Contains("ActivityManager:", StringComparison.Ordinal) &&
-            line.Contains("ANR in ", StringComparison.Ordinal));
+        var (anr, watchdog) = FailureSignals(log);
         if (anr > 0) signals.Add($"ActivityManager сообщил об отсутствии ответа приложений. Строк в выборке: {anr}.");
-        if (lines.Any(line => line.Contains("WATCHDOG KILLING SYSTEM PROCESS", StringComparison.Ordinal)))
+        if (watchdog)
             signals.Add("В журнале есть сообщение watchdog об остановке системного процесса.");
         if (signals.Count > 0)
             return string.Join(Environment.NewLine, signals) + "\nПервопричину нужно уточнить по журналу и обстоятельствам сбоя.";
         return log is null ? null : "В доступной выборке нет распознанных признаков ANR или watchdog.";
+    }
+
+    private static (int Anr, bool Watchdog) FailureSignals(string? log)
+    {
+        var lines = AdbClient.Lines(log ?? "");
+        return (lines.Count(line => line.Contains("ActivityManager:", StringComparison.Ordinal) &&
+            line.Contains("ANR in ", StringComparison.Ordinal)),
+            lines.Any(line => line.Contains("WATCHDOG KILLING SYSTEM PROCESS", StringComparison.Ordinal)));
     }
 
     private static HashSet<string> ParsePackages(string? raw) => raw is null ? [] :

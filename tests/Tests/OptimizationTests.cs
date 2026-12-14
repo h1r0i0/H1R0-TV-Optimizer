@@ -20,8 +20,28 @@ internal static class OptimizationTests
         ("Stale plans and firmware changes stop all writes", TestStalePlan),
         ("Automatic optimization uses an exact bundled profile and restores the original state", TestAutomatic),
         ("Last optimization restores in reverse order and can resume after failure", TestGroupedRestore),
-        ("Export/import is bounded and duplicate transfers are ignored", TestTransfer)
+        ("Export/import is bounded and duplicate transfers are ignored", TestTransfer),
+        ("A retained HOME record blocks new package writes, including an unreadable legacy record", TestHomeGuard)
     ];
+
+    private static Task TestHomeGuard() => WithJournal(async (path, journal) =>
+    {
+        var tv = new FakeTv();
+        var service = new OptimizationService(tv, journal);
+        var plan = await service.PlanAsync("tv", FixturePackage, default);
+        var folder = Path.Combine(Path.GetDirectoryName(path)!, "home");
+        Directory.CreateDirectory(folder);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{tv.Identity.Serial}\n{tv.Identity.UserId}")));
+        var record = Path.Combine(folder, hash + ".json");
+        File.WriteAllText(record, "legacy or corrupted");
+        await ThrowsAsync<InvalidOperationException>(() => service.ApplyAsync(plan, default));
+        Check(tv.Writes.Count == 0 && journal.List().Count == 0 && File.Exists(record));
+        File.Delete(record);
+        await service.ApplyAsync(plan, default);
+        Check(tv.Writes.Count == 1);
+        await service.RestoreAsync("tv", journal.List().Single().Id, default);
+    });
 
     private static Task TestGroupedRestore() => WithJournal(async (path, journal) =>
     {

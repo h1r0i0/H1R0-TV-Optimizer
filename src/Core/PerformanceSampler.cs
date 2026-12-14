@@ -7,9 +7,95 @@ public sealed record PerformanceSnapshot(TvIdentity Identity, DateTimeOffset Cap
     double? MemoryMiB, double? StorageMiB, double? CpuPercent);
 
 public sealed record PerformanceDelta(string Name, string Before, string After, string Change);
+public sealed record AppLaunchSample(string State, string Metric, double Milliseconds);
+public sealed record AppLaunchSnapshot(TvIdentity Identity, string Component, string Version,
+    string State, string Metric, IReadOnlyList<double> Samples)
+{
+    public double Milliseconds => PerformanceSampler.Median(Samples)!.Value;
+}
 
 public sealed class PerformanceSampler(AdbClient adb)
 {
+    public async Task<AppLaunchSnapshot> CaptureAppLaunchAsync(string id, string package, CancellationToken token)
+    {
+        PackageProtection.ValidateName(package);
+        var device = new AndroidPackageDevice(adb);
+        var identity = await device.IdentifyAsync(id, token);
+        string user = identity.UserId.ToString(CultureInfo.InvariantCulture);
+        const string main = "android.intent.action.MAIN";
+        const string tv = "android.intent.category.LEANBACK_LAUNCHER";
+        var output = await Read(id, token, "cmd", "package", "resolve-activity", "--brief", "--user", user, "-a", main, "-c", tv, "-p", package);
+        var component = AdbClient.Lines(output ?? "").LastOrDefault();
+        if (component is null || !HomeSwitcher.TryNormalize(component, out var target) ||
+            !target.StartsWith(package + "/", StringComparison.Ordinal))
+            throw new InvalidOperationException("Android не подтвердил точку входа выбранного ТВ-приложения.");
+        if (HomeSwitcher.LauncherPackage == package)
+            throw new InvalidOperationException("Выберите отдельное ТВ-приложение для измерения.");
+        var version = await VersionAsync(id, package, token);
+        var samples = new List<AppLaunchSample>();
+        await StartAsync(target, measured: false);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (await device.IdentifyAsync(id, token) != identity)
+                throw new InvalidOperationException("Устройство или пользователь изменились во время замера.");
+            var settings = await Read(id, token, "am", "start", "-W", "--user", user, "-a", "android.settings.SETTINGS");
+            var settingsLines = AdbClient.Lines(settings ?? "");
+            var settingsActivity = settingsLines.SingleOrDefault(line => line.StartsWith("Activity: ", StringComparison.Ordinal));
+            if (!settingsLines.Contains("Status: ok") || settingsActivity is null ||
+                !HomeSwitcher.TryNormalize(settingsActivity["Activity: ".Length..], out var foreground) || foreground == target ||
+                !HomeSwitcher.ForegroundMatches(await Read(id, token, "dumpsys", "activity", "activities") ?? "", identity.UserId, foreground))
+                throw new InvalidOperationException("Перед повтором не удалось вывести измеряемое приложение из активного окна.");
+            await Task.Delay(TimeSpan.FromSeconds(1), token);
+            await StartAsync(target, measured: true);
+        }
+        var first = samples[0];
+        if (samples.Any(sample => sample.State != first.State || sample.Metric != first.Metric) ||
+            await device.IdentifyAsync(id, token) != identity || await VersionAsync(id, package, token) != version)
+            throw new InvalidOperationException("Условия запуска различаются. Сравнимый замер не получен.");
+        return new(identity, target, version, first.State, first.Metric, samples.Select(sample => sample.Milliseconds).ToArray());
+
+        async Task StartAsync(string activity, bool measured)
+        {
+            var response = await Read(id, token, "am", "start", "-W", "--user", user, "-a", main, "-c", tv, "-n", activity);
+            if (!AdbClient.Lines(response ?? "").Contains("Status: ok"))
+                throw new InvalidOperationException("Android не подтвердил запуск приложения.");
+            if (measured) samples.Add(ParseAppLaunch(response, activity) ??
+                throw new InvalidOperationException("Android не вернул подтверждённое время запуска выбранной активности."));
+        }
+    }
+
+    private async Task<string> VersionAsync(string id, string package, CancellationToken token)
+    {
+        var dump = await Read(id, token, "dumpsys", "package", package);
+        var versions = Regex.Matches(dump ?? "", @"(?m)^\s*versionCode=(\d+)\b");
+        return versions.Count != 1 ? throw new InvalidOperationException("Не удалось однозначно определить версию приложения.") :
+            versions[0].Groups[1].Value;
+    }
+
+    public static AppLaunchSample? ParseAppLaunch(string? output, string target)
+    {
+        var lines = AdbClient.Lines(output ?? "");
+        var activity = Field("Activity: ");
+        var state = Field("LaunchState: ");
+        if (!lines.Contains("Status: ok") || activity is null || !HomeSwitcher.TryNormalize(activity, out var actual) ||
+            actual != target || state is not ("COLD" or "WARM" or "HOT")) return null;
+        if (Milliseconds("TotalTime: ") is { } display) return new(state, "TotalTime", display);
+        return Milliseconds("WaitTime: ") is { } waited ? new(state, "WaitTime", waited) : null;
+
+        string? Field(string prefix)
+        {
+            var matches = lines.Where(line => line.StartsWith(prefix, StringComparison.Ordinal)).Take(2).ToArray();
+            return matches.Length == 1 ? matches[0][prefix.Length..] : null;
+        }
+
+        int? Milliseconds(string prefix) => int.TryParse(Field(prefix), NumberStyles.None, CultureInfo.InvariantCulture, out var time) &&
+            time is > 0 and <= 60_000 ? time : null;
+    }
+
+    public static bool Comparable(AppLaunchSnapshot before, AppLaunchSnapshot after) =>
+        before.Identity == after.Identity && before.Component == after.Component && before.Version == after.Version &&
+        before.State == after.State && before.Metric == after.Metric;
+
     public async Task<PerformanceSnapshot> CaptureAsync(string id, CancellationToken token)
     {
         var device = new AndroidPackageDevice(adb);

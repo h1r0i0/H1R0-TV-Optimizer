@@ -13,6 +13,38 @@
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     </Border>
     <TabControl Background="#101016" BorderBrush="{StaticResource Line}" Padding="0,13,0,0">
+      <TabItem Header="Главная">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <Border Background="{StaticResource Panel}" CornerRadius="12" Padding="18" Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock Text="{Binding DashboardDevice}" FontSize="26" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding DashboardState}" Foreground="{StaticResource Accent}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding DashboardUpdated}" Foreground="{StaticResource Muted}" Margin="0,4,0,10"/>
+                <WrapPanel>
+                  <Button Content="Обновить устройства" Command="{Binding Refresh}"/>
+                  <Button Content="Собрать диагностику" Command="{Binding Diagnose}"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <ItemsControl ItemsSource="{Binding DashboardMetrics}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Width="262" MinHeight="90" Padding="14" Margin="0,0,8,8"
+                          CornerRadius="9" Background="{StaticResource Panel}">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Display}" Margin="0,6,0,0" Foreground="{StaticResource Accent}"
+                                 FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="Устройства">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
@@ -71,6 +103,12 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
             <Button Content="Проверить сеть выбранного ТВ" Command="{Binding DiagnoseNetwork}" HorizontalAlignment="Left"/>
+            <TextBlock Text="{Binding DnsPreview}" TextWrapping="Wrap" Margin="0,10,0,4"/>
+            <WrapPanel>
+              <Button Content="Подготовить фильтрацию DNS" Command="{Binding PrepareDns}"/>
+              <Button Content="Применить фильтр" Command="{Binding ApplyDns}"/>
+              <Button Content="Вернуть исходный DNS" Command="{Binding RestoreDns}"/>
+            </WrapPanel>
             <ItemsControl ItemsSource="{Binding NetworkSections}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -83,6 +121,30 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="AI Diagnostics">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <TextBlock Text="Адрес провайдера Chat Completions"/>
+            <TextBox Text="{Binding AiEndpoint, UpdateSourceTrigger=PropertyChanged}" MaxLength="512"
+                     AutomationProperties.Name="HTTPS-адрес провайдера"/>
+            <TextBlock Text="Модель" Margin="0,6,0,0"/>
+            <TextBox Text="{Binding AiModel, UpdateSourceTrigger=PropertyChanged}" MaxLength="128"
+                     AutomationProperties.Name="Идентификатор модели"/>
+            <TextBlock Text="Ключ провайдера (если нужен)" Margin="0,6,0,0"/>
+            <PasswordBox x:Name="AiKey" MaxLength="4096" AutomationProperties.Name="Ключ провайдера"/>
+            <TextBlock Text="Признаки для отправки" Margin="0,10,0,3" FontWeight="SemiBold"/>
+            <TextBox Text="{Binding AiPreview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"/>
+            <Button Content="Проверить и отправить" Command="{Binding AnalyzeAi}"
+                    CommandParameter="{Binding ElementName=AiKey}" HorizontalAlignment="Left"/>
+            <TextBox Text="{Binding AiResult, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                     AutomationProperties.Name="Ответ провайдера" Margin="0,8,0,0"/>
+            <TextBlock Text="Справка о пакете на этом ТВ" Margin="0,10,0,3" FontWeight="SemiBold"/>
+            <TextBox Text="{Binding PackageLookup, UpdateSourceTrigger=PropertyChanged}" MaxLength="255"
+                     AutomationProperties.Name="Идентификатор пакета для локальной справки"/>
+            <TextBox Text="{Binding PackageExplanation, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"/>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -112,6 +174,21 @@
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock Text="Недоступные или неполные показатели не подменяются нулями. Замеры хранятся только в текущем сеансе." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+            <TextBlock Text="Время запуска приложения" FontSize="20" FontWeight="SemiBold" Margin="0,14,0,4"/>
+            <TextBlock Text="На ТВ трижды откроются настройки и выбранное приложение. Воспроизведение может прерваться." TextWrapping="Wrap"/>
+            <TextBox Text="{Binding LaunchPackage, UpdateSourceTrigger=PropertyChanged}" MaxLength="255"
+                     AutomationProperties.Name="Идентификатор приложения для замера запуска"/>
+            <WrapPanel>
+              <Button Content="Замер запуска до" Command="{Binding CaptureLaunchBaseline}"/>
+              <Button Content="Замер запуска после" Command="{Binding CaptureLaunchRepeat}"/>
+            </WrapPanel>
+            <TextBlock Text="{Binding LaunchComparison}" TextWrapping="Wrap" Margin="0,6,0,4"/>
+            <TextBlock Text="До" Foreground="{StaticResource Muted}"/>
+            <ProgressBar Value="{Binding LaunchBeforeBar, Mode=OneWay}" Maximum="100" Height="8" Foreground="{StaticResource Accent}"
+                         AutomationProperties.Name="Относительная длительность до"/>
+            <TextBlock Text="После" Foreground="{StaticResource Muted}" Margin="0,5,0,0"/>
+            <ProgressBar Value="{Binding LaunchAfterBar, Mode=OneWay}" Maximum="100" Height="8" Foreground="{StaticResource Accent}"
+                         AutomationProperties.Name="Относительная длительность после"/>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
