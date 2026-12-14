@@ -6,6 +6,8 @@
 | --- | --- |
 | Android TV SDK API 28, 29 и 31 | Штатный HOME сохранился. Возврат роли, действие кнопки HOME и включённое состояние штатного пакета проверены. [API 28–29](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49198101626) [API 31](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49198587326) |
 | Android TV SDK API 30, 34 и 36, Google TV SDK API 36 | Штатный лаунчер с приоритетом 2 сохранил HOME при приоритете H1R0 0. Возврат штатного HOME подтверждён без отключения пакета. [Матрица](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49197087976) [Android TV 36](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49190899790) |
+| Android TV SDK API 26 и 27 | Package Manager сохранил штатный HOME. В повторном прогоне кнопка HOME из настроек не открыла H1R0, а полная проверка возврата на Oreo не прошла. [Прогон](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49199531336) |
+| Android TV SDK API 33 | Пробный запуск не подтвердил активное окно. Назначение HOME не выполнялось. [Прогон](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49199531336) |
 | Waydroid TV Vanilla | Образ загружен. Контейнер LXC на GitHub Actions не запустился, проверка HOME не выполнялась. [Прогон](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49198757676) |
 
 Для допуска сборки нужны фактическое открытие H1R0 по кнопке HOME, проверка штатного HOME после возврата и подтверждение, что штатный пакет оставался включённым. Успешное завершение диагностического прогона может означать, что несовместимость выявлена и исходное состояние проверено. Поддержка физических ТВ требует отдельного стенда.
