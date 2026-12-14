@@ -6,8 +6,13 @@ final class WallpaperLimits {
     private static final int MAX_SOURCE_EDGE = 32768;
 
     static int edge(boolean lowRam, int memoryClassMiB) {
-        return lowRam || memoryClassMiB <= 128 ? 1280 : 1920;
+        return lowRam || memoryClassMiB <= 128 ? 640 : 960;
     }
+
+    // Two rows: at most ten live app cards regardless of total inventory.
+    static int pageSize(int columns) { return Math.max(2, Math.min(5, columns)) * 2; }
+    static int pageCount(int count, int size) { return Math.max(1, (int) (((long) Math.max(0, count) + size - 1) / size)); }
+    static int clampPage(int page, int count) { return Math.max(0, Math.min(page, Math.max(0, count - 1))); }
 
     // Zero denotes invalid/unreasonably large input. Android uses powers of two.
     static int sample(int width, int height, int edge) {

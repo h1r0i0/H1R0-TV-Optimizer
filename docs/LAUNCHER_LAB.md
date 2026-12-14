@@ -206,3 +206,17 @@ imports preserve the existing file. Pure Java limit tests run before APK
 packaging. This limits bitmap allocation, not total launcher memory; actual
 RAM, responsiveness and image-decoder behavior still need physical testing.
 No HOME or system setting change, no universal engine change.
+
+## Lite launcher default for every supported device
+
+Default no wallpaper, no decoded app icons/banners, two rows per page (4–10
+app cards), cached labels for one enumeration and sorting. Focus, favorites,
+recents and hidden apps remain available; all apps are reachable by page.
+On stop, detach wallpaper and view tree; do not keep an app-list cache,
+force GC or start a resident helper. Optional wallpaper needs explicit opt-in
+(import or settings) and is capped at 640px on low-RAM / <=128MiB heaps,
+960px otherwise, with the existing allocation verification. Memory pressure
+suppresses optional wallpapers for the current Activity instance. Pure
+Java tests cover page bounds and bitmap limits. These are design limits,
+not measured total PSS or proof of operation on all TV models. Physical
+MDZ-22-AB RAM/latency tests and legacy APK compatibility remain open.

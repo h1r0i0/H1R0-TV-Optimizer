@@ -11,7 +11,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -42,6 +41,10 @@ public final class HomeActivity extends Activity {
     private String selectedApp;
     private int accent;
     private int panel;
+    private int page;
+    private FrameLayout renderedRoot;
+    private ImageView wallpaperImage;
+    private boolean suppressWallpaper;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -53,17 +56,59 @@ public final class HomeActivity extends Activity {
         render();
     }
 
+    @Override public void onStop() {
+        super.onStop();
+        // Keep only small preferences and focus state while another app runs.
+        releaseContent();
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            suppressWallpaper = true;
+            dropWallpaper();
+        }
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        suppressWallpaper = true;
+        dropWallpaper();
+    }
+
+    private void dropWallpaper() {
+        if (wallpaperImage != null) {
+            wallpaperImage.setImageDrawable(null);
+            if (renderedRoot != null) renderedRoot.removeView(wallpaperImage);
+            wallpaperImage = null;
+        }
+    }
+
+    private void releaseContent() {
+        dropWallpaper();
+        if (renderedRoot != null) {
+            renderedRoot.removeAllViews();
+            renderedRoot = null;
+        }
+    }
+
     private void render() {
+        releaseContent();
         boolean blue = preferences.getBoolean("blue", false);
         accent = Color.parseColor(blue ? "#8BD9FF" : "#B98DFF");
         panel = Color.parseColor(blue ? "#182639" : "#261E35");
         FrameLayout root = new FrameLayout(this);
+        renderedRoot = root;
         root.setBackgroundColor(Color.parseColor("#101016"));
         File art = new File(getFilesDir(), "wallpaper.jpg");
-        if (art.isFile()) {
+        // Lite mode is the default even for users who previously imported art.
+        // Wallpapers are a separate opt-in; memory pressure overrides it.
+        if (preferences.getBoolean("wallpaperEnabled", false) && !suppressWallpaper && art.isFile()) {
             Bitmap wallpaper = readWallpaper(art);
             if (wallpaper != null) {
                 ImageView image = new ImageView(this);
+                wallpaperImage = image;
                 image.setImageBitmap(wallpaper);
                 image.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 image.setAlpha(.32f);
@@ -98,6 +143,7 @@ public final class HomeActivity extends Activity {
         toolbar.addView(action(showHidden ? "Все приложения" : "Скрытые", () -> {
             showHidden = !showHidden;
             selectedApp = null;
+            page = 0;
             render();
         }), weighted());
         // Keep D-pad horizontal movement inside the visible toolbar instead of
@@ -115,19 +161,29 @@ public final class HomeActivity extends Activity {
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows);
-        List<ResolveInfo> apps = apps();
+        List<AppEntry> apps = apps();
         View initial = null;
         LinearLayout row = null;
         int columns = Math.max(2, Math.min(5, getResources().getConfiguration().screenWidthDp / 180));
-        for (int i = 0; i < apps.size(); i++) {
-            if (i % columns == 0) {
+        int size = WallpaperLimits.pageSize(columns);
+        int pages = WallpaperLimits.pageCount(apps.size(), size);
+        page = WallpaperLimits.clampPage(page, pages);
+        if (selectedApp != null) {
+            for (int i = 0; i < apps.size(); i++) {
+                if (selectedApp.equals(apps.get(i).key)) { page = i / size; break; }
+            }
+        }
+        final int first = page * size;
+        final int end = Math.min(apps.size(), first + size);
+        for (int i = first; i < end; i++) {
+            if ((i - first) % columns == 0) {
                 row = new LinearLayout(this);
                 rows.addView(row);
             }
-            ResolveInfo app = apps.get(i);
-            String key = key(app);
-            Button card = action((preferences.getBoolean("star:" + key, false) ? "★ " : "") +
-                app.loadLabel(getPackageManager()), () -> {
+            AppEntry entry = apps.get(i);
+            ResolveInfo app = entry.info;
+            String key = entry.key;
+            Button card = action((entry.starred ? "★ " : "") + entry.label, () -> {
                     if (showHidden) edit(app);
                     else {
                         preferences.edit().putLong("recent:" + key, System.currentTimeMillis()).apply();
@@ -138,9 +194,6 @@ public final class HomeActivity extends Activity {
             card.setMinHeight(dp(82));
             card.setSingleLine(true);
             card.setEllipsize(TextUtils.TruncateAt.END);
-            Drawable icon = app.loadIcon(getPackageManager());
-            icon.setBounds(0, 0, dp(36), dp(36));
-            card.setCompoundDrawables(null, icon, null, null);
             card.setOnLongClickListener(v -> { edit(app); return true; });
             card.setOnFocusChangeListener((v, focused) -> {
                 paint(card, focused);
@@ -156,6 +209,20 @@ public final class HomeActivity extends Activity {
                 row.addView(new View(this), weighted());
         }
 
+        if (pages > 1) {
+            LinearLayout navigation = new LinearLayout(this);
+            Button previous = action("← Назад", () -> changePage(-1, pages));
+            previous.setEnabled(page > 0);
+            navigation.addView(previous, weighted());
+            TextView counter = text("Страница " + (page + 1) + " / " + pages, 16);
+            counter.setGravity(Gravity.CENTER);
+            navigation.addView(counter, weighted());
+            Button next = action("Далее →", () -> changePage(1, pages));
+            next.setEnabled(page + 1 < pages);
+            navigation.addView(next, weighted());
+            content.addView(navigation);
+        }
+
         TextView hint = text(showHidden ? "OK — показать приложение" :
             "Удерживайте OK, чтобы добавить в избранное или скрыть приложение", 15);
         hint.setTextColor(Color.parseColor("#C4B8D3"));
@@ -167,21 +234,42 @@ public final class HomeActivity extends Activity {
         }
     }
 
-    private List<ResolveInfo> apps() {
+    private void changePage(int delta, int pages) {
+        int next = WallpaperLimits.clampPage(page + delta, pages);
+        if (next == page) return;
+        page = next;
+        selectedApp = null;
+        render();
+    }
+
+    private static final class AppEntry {
+        final ResolveInfo info;
+        final String key;
+        final String label;
+        final boolean starred;
+        final long recent;
+        AppEntry(ResolveInfo info, String key, String label, boolean starred, long recent) {
+            this.info = info; this.key = key; this.label = label; this.starred = starred; this.recent = recent;
+        }
+    }
+
+    private List<AppEntry> apps() {
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
-        List<ResolveInfo> list = new ArrayList<>();
+        List<AppEntry> list = new ArrayList<>();
         for (ResolveInfo app : getPackageManager().queryIntentActivities(query, 0)) {
+            String key = key(app);
             if (!app.activityInfo.packageName.equals(getPackageName()) &&
-                preferences.getBoolean("hide:" + key(app), false) == showHidden) list.add(app);
+                preferences.getBoolean("hide:" + key, false) == showHidden) {
+                // Load each label once. Never decode application icons or banners.
+                list.add(new AppEntry(app, key, app.loadLabel(getPackageManager()).toString(),
+                    preferences.getBoolean("star:" + key, false), preferences.getLong("recent:" + key, 0)));
+            }
         }
         Collator collation = Collator.getInstance();
-        Comparator<ResolveInfo> order = Comparator.comparing((ResolveInfo item) ->
-            item.loadLabel(getPackageManager()).toString(), collation);
+        Comparator<AppEntry> order = Comparator.comparing((AppEntry item) -> item.label, collation);
         if (preferences.getBoolean("recents", false))
-            order = Comparator.comparingLong((ResolveInfo item) ->
-                preferences.getLong("recent:" + key(item), 0)).reversed().thenComparing(order);
-        list.sort(Comparator.comparing((ResolveInfo item) ->
-            !preferences.getBoolean("star:" + key(item), false)).thenComparing(order));
+            order = Comparator.comparingLong((AppEntry item) -> item.recent).reversed().thenComparing(order);
+        list.sort(Comparator.comparing((AppEntry item) -> !item.starred).thenComparing(order));
         return list;
     }
 
@@ -207,16 +295,24 @@ public final class HomeActivity extends Activity {
 
     private void appearance() {
         new AlertDialog.Builder(this).setTitle("Оформление").setItems(
-            new String[] { "Фиолетовая тема", "Синяя тема", "Выбрать обои", "Убрать обои" }, (dialog, index) -> {
+            new String[] { "Фиолетовая тема", "Синяя тема", "Выбрать обои", "Убрать обои",
+                "Экономный режим (без обоев)", "Включить обои (расход ОЗУ выше)" }, (dialog, index) -> {
                 if (index < 2) preferences.edit().putBoolean("blue", index == 1).apply();
                 else if (index == 2) {
                     try {
                         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), WALLPAPER);
                     } catch (android.content.ActivityNotFoundException ex) { message("Выбор файлов недоступен на этом ТВ."); }
-                } else {
+                } else if (index == 3) {
                     File file = new File(getFilesDir(), "wallpaper.jpg");
                     if (file.isFile() && !file.delete()) message("Не удалось удалить обои.");
+                    preferences.edit().putBoolean("wallpaperEnabled", false).apply();
+                } else if (index == 4) {
+                    preferences.edit().putBoolean("wallpaperEnabled", false).apply();
+                } else if (!suppressWallpaper) {
+                    preferences.edit().putBoolean("wallpaperEnabled", true).apply();
+                } else {
+                    message("Обои временно отключены из-за нехватки памяти.");
                 }
                 render();
             }).show();
@@ -280,6 +376,7 @@ public final class HomeActivity extends Activity {
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)) throw new java.io.IOException();
             } finally { bitmap.recycle(); }
             if (!temporary.renameTo(new File(getFilesDir(), "wallpaper.jpg"))) throw new java.io.IOException();
+            preferences.edit().putBoolean("wallpaperEnabled", true).apply();
         } catch (java.io.IOException | RuntimeException | OutOfMemoryError ex) {
             message("Не удалось открыть изображение в пределах памяти устройства.");
         } finally {

@@ -6,9 +6,19 @@ public final class WallpaperLimitsTest {
     }
 
     public static void main(String[] args) {
-        check(WallpaperLimits.edge(true, 512) == 1280);
-        check(WallpaperLimits.edge(false, 128) == 1280);
-        check(WallpaperLimits.edge(false, 256) == 1920);
+        check(WallpaperLimits.edge(true, 512) == 640);
+        check(WallpaperLimits.edge(false, 128) == 640);
+        check(WallpaperLimits.edge(false, 256) == 960);
+        check(WallpaperLimits.pageSize(2) == 4);
+        check(WallpaperLimits.pageSize(5) == 10);
+        check(WallpaperLimits.pageSize(100) == 10);
+        check(WallpaperLimits.pageCount(0, 10) == 1);
+        check(WallpaperLimits.pageCount(101, 10) == 11);
+        check(WallpaperLimits.clampPage(12, 11) == 10);
+        check(WallpaperLimits.clampPage(-1, 11) == 0);
+        check(WallpaperLimits.sample(3840, 2160, 640) == 8);
+        check(WallpaperLimits.acceptDecoded(640, 360, 640 * 360 * 4, 640));
+        check(!WallpaperLimits.acceptDecoded(641, 360, 641 * 360 * 4, 640));
         check(WallpaperLimits.sample(3840, 2160, 1280) == 4);
         check(WallpaperLimits.sample(3841, 2160, 1920) == 4);
         check(WallpaperLimits.sample(1920, 1080, 1920) == 1);
