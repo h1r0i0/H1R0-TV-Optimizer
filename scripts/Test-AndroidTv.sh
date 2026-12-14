@@ -71,6 +71,8 @@ while (( SECONDS < deadline )); do
                 "$adb" -s "$serial" shell dumpsys window windows >&2 || true
                 "$adb" -s "$serial" logcat -d -t 200 AndroidRuntime:E ActivityTaskManager:I '*:S' >&2 || true
                 "$adb" -s "$serial" shell cat /data/local/tmp/h1r0-launcher-test.xml >&2 || true
+                "$adb" -s "$serial" shell cmd package query-activities --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME >&2 || true
+                "$adb" -s "$serial" shell dumpsys role >&2 || true
                 "$adb" -s "$serial" shell dumpsys package --all-components org.h1r0.tv.fixture >&2 || true
                 exit 1
             fi

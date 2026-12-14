@@ -69,7 +69,7 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         try
         {
             await SetHome(preview.DeviceId, identity, LauncherComponent, token);
-            await StartAndCheck(preview.DeviceId, identity.UserId, LauncherComponent, token);
+            await StartResolvedHome(preview.DeviceId, identity.UserId, LauncherComponent, token);
         }
         catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or OperationCanceledException or IOException)
         {
@@ -102,13 +102,11 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
             throw new InvalidOperationException("Устройство, прошивка или пользователь не совпадают с записью восстановления.");
         await CheckStock(id, identity, snapshot.Original, token);
         var current = await ResolveHome(id, identity.UserId, token);
-        if (current != snapshot.Original)
-        {
-            if (current is not null && current != LauncherComponent)
-                throw new InvalidOperationException("HOME изменён вне H1R0. Выберите штатный экран в настройках Android.");
-            await SetHome(id, identity, snapshot.Original, token);
-        }
-        await StartAndCheck(id, identity.UserId, snapshot.Original, token);
+        if (current is not null && current != snapshot.Original && current != LauncherComponent)
+            throw new InvalidOperationException("HOME изменён вне H1R0. Выберите штатный экран в настройках Android.");
+        // The resolver can still show stock even after Android accepted a different HOME role.
+        await SetHome(id, identity, snapshot.Original, token);
+        await StartResolvedHome(id, identity.UserId, snapshot.Original, token);
         await VerifyIdentity(id, identity, token);
         File.Delete(path);
     }
@@ -188,9 +186,22 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     private async Task SetHome(string id, TvIdentity identity, string expected, CancellationToken token)
     {
         await Shell(id, token, "cmd", "package", "set-home-activity", "--user", User(identity.UserId), expected);
-        if (await CurrentHome(id, identity.UserId, token) != expected)
-            throw new InvalidOperationException("Android не подтвердил выбранный домашний экран.");
+        string? actual = null;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            actual = await ResolveHome(id, identity.UserId, token);
+            if (actual == expected) break;
+            if (attempt < 4) await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+        }
+        if (actual != expected)
+            throw new InvalidOperationException($"Android не подтвердил выбранный HOME. Ожидался {expected}, фактически: {actual ?? "не определён"}.");
         await VerifyIdentity(id, identity, token);
+    }
+
+    private async Task StartResolvedHome(string id, int user, string expected, CancellationToken token)
+    {
+        await Shell(id, token, "input", "keyevent", "KEYCODE_HOME");
+        await CheckForeground(id, user, expected, token);
     }
 
     private async Task StartAndCheck(string id, int user, string component, CancellationToken token, bool preview = false)
