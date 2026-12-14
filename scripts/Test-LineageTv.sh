@@ -60,6 +60,16 @@ screen_text boot.ppm
 sleep 70
 monitor "screendump $work/ready.ppm"
 screen_text ready.ppm
+if tesseract ready.ppm stdout --psm 11 2>/dev/null | grep -qi 'Searching for accessories'; then
+    monitor 'sendkey esc'
+    sleep 4
+    monitor "screendump $work/after-back.ppm"
+    screen_text after-back.ppm
+fi
+monitor 'sendkey meta_l-i'
+sleep 4
+monitor "screendump $work/settings.ppm"
+screen_text settings.ppm
 tail -30 serial.log || true
 
 adb="${ANDROID_HOME:?}/platform-tools/adb"
