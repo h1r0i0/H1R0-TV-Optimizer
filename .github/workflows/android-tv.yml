@@ -2,12 +2,24 @@ name: Android TV Emulator
 on:
   push:
   workflow_dispatch:
+    inputs:
+      probe:
+        description: Compare official system images for reversible HOME selection
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   emulator:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(inputs.probe && '["android-30;android-tv;x86","android-34;android-tv;x86","android-36;google-tv;x86_64"]' || '["android-36;android-tv;x86_64"]') }}
+    env:
+      H1R0_TV_IMAGE: ${{ matrix.image }}
+      H1R0_HOME_PROBE: ${{ inputs.probe && '1' || '0' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5

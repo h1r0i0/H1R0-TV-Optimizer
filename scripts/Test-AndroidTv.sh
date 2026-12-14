@@ -3,7 +3,7 @@ set -euo pipefail
 
 sdk=${ANDROID_HOME:?Android SDK is required}
 build_tools="$sdk/build-tools/36.0.0"
-image='system-images;android-36;android-tv;x86_64'
+image="system-images;${H1R0_TV_IMAGE:-android-36;android-tv;x86_64}"
 name='h1r0-tv'
 serial='emulator-5554'
 tools="$sdk/cmdline-tools/latest/bin"
@@ -66,6 +66,10 @@ while (( SECONDS < deadline )); do
             # Keep the disposable test TV awake while inspecting actual D-pad focus.
             "$adb" -s "$serial" shell svc power stayon true
             "$adb" -s "$serial" shell input keyevent KEYCODE_WAKEUP
+            if [[ "${H1R0_HOME_PROBE:-0}" == 1 ]]; then
+                bash scripts/Probe-AndroidTvHome.sh "$adb" "$serial" "$fixture/H1R0-Launcher.apk"
+                exit 0
+            fi
             if ! dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial" "$fixture/H1R0-Launcher.apk"; then
                 "$adb" -s "$serial" shell dumpsys activity activities >&2 || true
                 "$adb" -s "$serial" shell dumpsys window windows >&2 || true
