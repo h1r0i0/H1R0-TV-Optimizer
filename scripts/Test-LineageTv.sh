@@ -6,6 +6,8 @@ work=${RUNNER_TEMP:?}/lineage-tv
 mkdir -p "$work"
 iso=lineage-21.0-20260331-UNOFFICIAL-x86_64_tv-signed.iso
 mirror=https://downloads.sourceforge.net/project/lineageos-tv-x86/lineage-21.0/x86_64_tv
+graphics=${H1R0_VM_GRAPHICS:-std}
+[[ "$graphics" == std || "$graphics" == virtio ]]
 cd "$work"
 download() {
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
@@ -13,7 +15,7 @@ download() {
 }
 download "$iso.sha256sum"
 hash=$(awk 'NR == 1 {print $1}' "$iso.sha256sum")
-[[ "$hash" =~ ^[0-9a-fA-F]{64}$ ]]
+[[ "$hash" == 29c44bb7bb0cb6531a11e3778377c985c4c96b881b2666fba3901e4c21d67bc2 ]]
 download "$iso"
 printf '%s  %s\n' "$hash" "$iso" | sha256sum --check --strict
 sudo apt-get update -qq
@@ -27,7 +29,7 @@ cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/vars.fd"
 sudo qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware" \
     -drive "if=pflash,format=raw,unit=1,file=$work/vars.fd" \
-    -cdrom "$iso" -boot d -display none -vga std \
+    -cdrom "$iso" -boot d -display none -vga "$graphics" \
     -nic user,restrict=on,model=e1000,hostfwd=tcp:127.0.0.1:15555-:5555 \
     -monitor "unix:$work/monitor,server=on,wait=off" -serial "file:$work/serial.log" &
 vm=$!
@@ -41,13 +43,23 @@ done
 [[ -S monitor ]]
 sleep 12
 monitor "screendump $work/menu.ppm"
-sleep 85
-monitor "screendump $work/boot.ppm"
-sudo chown "$(id -u):$(id -g)" "$work/"*.ppm
-for screenshot in menu.ppm boot.ppm; do
+screen_text() {
+    local screenshot=$1
+    sudo chown "$(id -u):$(id -g)" "$screenshot"
     printf '\nGuest screen (%s):\n' "$screenshot"
     tesseract "$screenshot" stdout --psm 11 2>/dev/null || true
-done
+}
+screen_text menu.ppm
+if tesseract menu.ppm stdout --psm 11 2>/dev/null | grep -Eq '^Try .*21\.0'; then
+    monitor 'sendkey home'
+    monitor 'sendkey ret'
+fi
+sleep 80
+monitor "screendump $work/boot.ppm"
+screen_text boot.ppm
+sleep 70
+monitor "screendump $work/ready.ppm"
+screen_text ready.ppm
 tail -30 serial.log || true
 
 adb="${ANDROID_HOME:?}/platform-tools/adb"
