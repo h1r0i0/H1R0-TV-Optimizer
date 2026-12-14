@@ -193,6 +193,9 @@ var cases = new (string Name, Func<Task> Run)[]
         Check(report.Sections.Single(x => x.Name == "ОЗУ доступно").Value == "256 МиБ");
         Check(report.Sections.Single(x => x.Name == "Процессор").Value is null);
         Check(report.Sections.Single(x => x.Name == "Главный экран").Value == "com.tv.home/.Home");
+        Check(report.Sections.Single(x => x.Name == "Причина загрузки по данным Android").Value == "watchdog");
+        var failures = report.Sections.Single(x => x.Name == "Признаки зависаний и перезагрузок").Value!;
+        Check(failures.Contains("Строк в выборке: 1") && failures.Contains("срабатывание watchdog"));
         Check(report.Packages.SequenceEqual(new PackageInfo[]
         {
             new("android", "Системный", "Включён"), new("com.example.tv", "Пользовательский", "Отключён")
@@ -330,7 +333,9 @@ static void AddReport(FakeAdb fake)
     Shell(["am", "get-current-user"], "10");
     Shell(["cmd", "package", "resolve-activity", "--brief", "--user", "10",
         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], "com.tv.home/.Home");
-    Shell(["logcat", "-d", "-t", "100", "*:E"], "--------- beginning of main");
+    Shell(["logcat", "-d", "-t", "100", "*:E"],
+        "--------- beginning of main\nE ActivityManager: ANR in com.example.tv\nE ExampleApp: ANR in sample text");
+    Shell(["getprop", "sys.boot.reason"], "watchdog");
     Shell(["pm", "list", "packages", "--user", "10"], "package:android\npackage:com.example.tv\npackage:bad;command");
     Shell(["pm", "list", "packages", "-s", "--user", "10"], "package:android");
     Shell(["pm", "list", "packages", "-d", "--user", "10"], "package:com.example.tv");
