@@ -142,6 +142,21 @@
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock Text="Недоступные или неполные показатели не подменяются нулями. Замеры хранятся только в текущем сеансе." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+            <TextBlock Text="Время запуска приложения" FontSize="20" FontWeight="SemiBold" Margin="0,14,0,4"/>
+            <TextBlock Text="На ТВ трижды откроются настройки и выбранное приложение. Воспроизведение может прерваться." TextWrapping="Wrap"/>
+            <TextBox Text="{Binding LaunchPackage, UpdateSourceTrigger=PropertyChanged}" MaxLength="255"
+                     AutomationProperties.Name="Идентификатор приложения для замера запуска"/>
+            <WrapPanel>
+              <Button Content="Замер запуска до" Command="{Binding CaptureLaunchBaseline}"/>
+              <Button Content="Замер запуска после" Command="{Binding CaptureLaunchRepeat}"/>
+            </WrapPanel>
+            <TextBlock Text="{Binding LaunchComparison}" TextWrapping="Wrap" Margin="0,6,0,4"/>
+            <TextBlock Text="До" Foreground="{StaticResource Muted}"/>
+            <ProgressBar Value="{Binding LaunchBeforeBar, Mode=OneWay}" Maximum="100" Height="8" Foreground="{StaticResource Accent}"
+                         AutomationProperties.Name="Относительная длительность до"/>
+            <TextBlock Text="После" Foreground="{StaticResource Muted}" Margin="0,5,0,0"/>
+            <ProgressBar Value="{Binding LaunchAfterBar, Mode=OneWay}" Maximum="100" Height="8" Foreground="{StaticResource Accent}"
+                         AutomationProperties.Name="Относительная длительность после"/>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

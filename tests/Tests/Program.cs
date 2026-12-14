@@ -202,6 +202,19 @@ var cases = new (string Name, Func<Task> Run)[]
         }));
         fake.Verify();
     }),
+    ("App launch timing verifies component and does not compare unlike measurements", () =>
+    {
+        const string component = "org.test.tv/.Main";
+        const string result = "Status: ok\nLaunchState: HOT\nActivity: org.test.tv/org.test.tv.Main\nTotalTime: 0\nWaitTime: 43";
+        Check(PerformanceSampler.ParseAppLaunch(result, component) == new AppLaunchSample("HOT", "WaitTime", 43));
+        Check(PerformanceSampler.ParseAppLaunch(result.Replace("org.test.tv", "org.other.tv"), component) is null);
+        Check(PerformanceSampler.ParseAppLaunch(result + "\nLaunchState: COLD", component) is null);
+        var before = new AppLaunchSnapshot(new("Test", "TV", "test/fp", "serial", 0), component, "3", "HOT", "WaitTime", [40, 42, 43]);
+        Check(before.Milliseconds == 42 && PerformanceSampler.Comparable(before, before with { Samples = [20, 23, 24] }));
+        Check(!PerformanceSampler.Comparable(before, before with { Metric = "TotalTime" }));
+        Check(!PerformanceSampler.Comparable(before, before with { Version = "4" }));
+        return Task.CompletedTask;
+    }),
     ("Network snapshot uses only the selected TV and ignores other networks for validation", async () =>
     {
         var fake = new FakeAdb();
