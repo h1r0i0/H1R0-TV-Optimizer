@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+repo=$(pwd)
 work=${RUNNER_TEMP:?}/lineage-tv
 mkdir -p "$work"
 iso=lineage-21.0-20260331-UNOFFICIAL-x86_64_tv-signed.iso
@@ -17,7 +18,6 @@ download "$iso"
 printf '%s  %s\n' "$hash" "$iso" | sha256sum --check --strict
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf socat
-sudo chmod g+rw /dev/kvm
 sudo qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
     -bios /usr/share/OVMF/OVMF_CODE_4M.fd -cdrom "$iso" -boot d -display none -vga std \
     -nic user,restrict=on,model=e1000,hostfwd=tcp:127.0.0.1:15555-:5555 \
@@ -45,5 +45,16 @@ if [[ "$(timeout 10 "$adb" -s "$serial" shell id -u 2>/dev/null | tr -d '\r' || 
     echo 'LineageOS TV did not expose an authorized non-root ADB transport. Inspect the VM screenshots.' >&2
     exit 1
 fi
-echo 'VM exposes authorized ADB; check the image and run the stock-HOME probe.'
-"$adb" -s "$serial" shell getprop ro.build.fingerprint
+"$adb" -s "$serial" shell pm list features | grep 'feature:android.software.leanback'
+for property in ro.product.manufacturer ro.product.model ro.build.fingerprint ro.boot.hardware.revision; do
+    printf 'H1R0 fixture %s=' "$property"
+    "$adb" -s "$serial" shell getprop "$property"
+done
+sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+"$sdk" --licenses < <(yes) >/dev/null
+"$sdk" --install 'platforms;android-36' 'build-tools;36.0.0'
+cd "$repo"
+export H1R0_LAUNCHER_KEY_PASSWORD="$(tr -d '-' < /proc/sys/kernel/random/uuid)"
+pwsh -NoProfile -File scripts/Build-Launcher.ps1 -Output "$work/H1R0-Launcher.apk" -Keystore "$work/launcher.keystore"
+unset H1R0_LAUNCHER_KEY_PASSWORD
+H1R0_LINEAGE_PROBE=1 bash scripts/Probe-AndroidTvHome.sh "$adb" "$serial" "$work/H1R0-Launcher.apk"

@@ -5,7 +5,11 @@ set -euo pipefail
 adb=$1
 serial=$2
 apk=$3
-[[ "$serial" == emulator-5554 || ( "${H1R0_WAYDROID_PROBE:-0}" == 1 && "$serial" =~ ^192\.168\.240\.[0-9]+:5555$ ) ]]
+case "$serial" in
+    emulator-5554) ;;
+    127.0.0.1:15555) [[ "${H1R0_LINEAGE_PROBE:-0}" == 1 ]] ;;
+    *) [[ "${H1R0_WAYDROID_PROBE:-0}" == 1 && "$serial" =~ ^192\.168\.240\.[0-9]+:5555$ ]] ;;
+esac
 shell() { "$adb" -s "$serial" shell "$@"; }
 
 user=$(shell am get-current-user | tr -d '\r')
