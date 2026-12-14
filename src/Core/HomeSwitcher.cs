@@ -43,7 +43,29 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         var result = await adb.InstallAsync(id, identity.UserId, path, token);
         await VerifyIdentity(id, identity, token);
         if (!result.Success || !AdbClient.Lines(result.Output).Contains("Success"))
-            throw new InvalidOperationException("Android не подтвердил установку APK. Проверьте формат, совместимость и наличие предыдущей версии.");
+            throw new InvalidOperationException(ApkInstallFailure(result.Output, result.Error));
+    }
+
+    internal static string ApkInstallFailure(string output, string error)
+    {
+        // Return known, bounded messages only; do not disclose raw ADB output.
+        var codes = Regex.Matches(output + "\n" + error, @"\bINSTALL_(?:FAILED|PARSE_FAILED)_[A-Z0-9_]+\b")
+            .Select(match => match.Value).Distinct(StringComparer.Ordinal).ToArray();
+        if (codes.Length != 1)
+            return "Android не подтвердил установку APK. Проверьте файл, соединение и настройки устройства.";
+        return codes[0] switch
+        {
+            "INSTALL_FAILED_OLDER_SDK" => "APK требует более новую версию Android. Выберите совместимый официальный выпуск.",
+            "INSTALL_FAILED_NO_MATCHING_ABIS" or "INSTALL_FAILED_CPU_ABI_INCOMPATIBLE" => "Архитектура APK несовместима с Android на приставке. Выберите подходящий ABI.",
+            "INSTALL_FAILED_INSUFFICIENT_STORAGE" => "На приставке недостаточно места для установки APK.",
+            "INSTALL_FAILED_UPDATE_INCOMPATIBLE" or "INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES" => "Подпись APK не совпадает с установленной версией. Не удаляйте приложение автоматически: это может уничтожить данные.",
+            "INSTALL_FAILED_VERSION_DOWNGRADE" => "Android отклонил понижение версии. Выберите актуальный совместимый выпуск.",
+            "INSTALL_FAILED_MISSING_SPLIT" => "Не хватает частей split APK. Нужен полный совместимый комплект или универсальный APK.",
+            "INSTALL_FAILED_USER_RESTRICTED" => "Установка запрещена настройками Android или пользователя. Проверьте ограничения на экране приставки.",
+            "INSTALL_FAILED_DEPRECATED_SDK_VERSION" => "Android блокирует APK со слишком старым целевым SDK. Используйте поддерживаемый официальный выпуск.",
+            "INSTALL_PARSE_FAILED_NO_CERTIFICATES" or "INSTALL_FAILED_INVALID_APK" => "APK повреждён либо не прошёл проверку Android. Повторно скачайте официальный файл.",
+            _ => "Android отклонил установку APK: " + codes[0] + "."
+        };
     }
 
     // Ordinary application preview is separate from HOME activation. It is

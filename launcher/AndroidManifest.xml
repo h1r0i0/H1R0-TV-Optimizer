@@ -5,6 +5,7 @@
   <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
   <queries>
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent>
+    <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   </queries>
   <application android:label="H1R0 Launcher" android:theme="@android:style/Theme.Material.NoActionBar"
       android:banner="@drawable/banner" android:allowBackup="false" android:icon="@drawable/banner">

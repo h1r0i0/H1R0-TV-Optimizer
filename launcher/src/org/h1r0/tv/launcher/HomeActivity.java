@@ -183,11 +183,11 @@ public final class HomeActivity extends Activity {
             AppEntry entry = apps.get(i);
             ResolveInfo app = entry.info;
             String key = entry.key;
-            Button card = action((entry.starred ? "★ " : "") + entry.label, () -> {
+            Button card = action((entry.starred ? "★ " : "") + entry.label + (entry.tv ? "" : " · mobile"), () -> {
                     if (showHidden) edit(app);
                     else {
                         preferences.edit().putLong("recent:" + key, System.currentTimeMillis()).apply();
-                        launch(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                        launch(new Intent(Intent.ACTION_MAIN).addCategory(entry.tv ? Intent.CATEGORY_LEANBACK_LAUNCHER : Intent.CATEGORY_LAUNCHER)
                             .setComponent(new ComponentName(app.activityInfo.packageName, app.activityInfo.name)));
                     }
                 });
@@ -248,22 +248,25 @@ public final class HomeActivity extends Activity {
         final String label;
         final boolean starred;
         final long recent;
-        AppEntry(ResolveInfo info, String key, String label, boolean starred, long recent) {
-            this.info = info; this.key = key; this.label = label; this.starred = starred; this.recent = recent;
+        final boolean tv;
+        AppEntry(ResolveInfo info, String key, String label, boolean starred, long recent, boolean tv) {
+            this.info = info; this.key = key; this.label = label; this.starred = starred; this.recent = recent; this.tv = tv;
         }
     }
 
     private List<AppEntry> apps() {
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         List<AppEntry> list = new ArrayList<>();
+        java.util.Set<String> tvPackages = new java.util.HashSet<>();
         for (ResolveInfo app : getPackageManager().queryIntentActivities(query, 0)) {
-            String key = key(app);
-            if (!app.activityInfo.packageName.equals(getPackageName()) &&
-                preferences.getBoolean("hide:" + key, false) == showHidden) {
-                // Load each label once. Never decode application icons or banners.
-                list.add(new AppEntry(app, key, app.loadLabel(getPackageManager()).toString(),
-                    preferences.getBoolean("star:" + key, false), preferences.getLong("recent:" + key, 0)));
-            }
+            tvPackages.add(app.activityInfo.packageName);
+            addEntry(list, app, true);
+        }
+        // Some sideloaded apps expose only a phone launcher activity.
+        // Prefer TV entry points when present, without requiring QUERY_ALL_PACKAGES.
+        Intent mobile = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo app : getPackageManager().queryIntentActivities(mobile, 0)) {
+            if (!tvPackages.contains(app.activityInfo.packageName)) addEntry(list, app, false);
         }
         Collator collation = Collator.getInstance();
         Comparator<AppEntry> order = Comparator.comparing((AppEntry item) -> item.label, collation);
@@ -271,6 +274,15 @@ public final class HomeActivity extends Activity {
             order = Comparator.comparingLong((AppEntry item) -> item.recent).reversed().thenComparing(order);
         list.sort(Comparator.comparing((AppEntry item) -> !item.starred).thenComparing(order));
         return list;
+    }
+
+    private void addEntry(List<AppEntry> list, ResolveInfo app, boolean tv) {
+        String key = key(app);
+        if (!app.activityInfo.packageName.equals(getPackageName()) &&
+            preferences.getBoolean("hide:" + key, false) == showHidden) {
+            list.add(new AppEntry(app, key, app.loadLabel(getPackageManager()).toString(),
+                preferences.getBoolean("star:" + key, false), preferences.getLong("recent:" + key, 0), tv));
+        }
     }
 
     private void edit(ResolveInfo app) {

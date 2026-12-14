@@ -22,8 +22,20 @@ internal static class OptimizationTests
         ("Last optimization restores in reverse order and can resume after failure", TestGroupedRestore),
         ("Export/import is bounded and duplicate transfers are ignored", TestTransfer),
         ("A retained HOME record blocks new package writes, including an unreadable legacy record", TestHomeGuard),
-        ("Real optimizer refuses missing pinned transport before package mutation", TestTransportGuard)
+        ("Real optimizer refuses missing pinned transport before package mutation", TestTransportGuard),
+        ("APK failure diagnostics distinguish ABI, Android version, signature and split errors", TestApkFailure)
     ];
+
+    private static Task TestApkFailure()
+    {
+        Check(HomeSwitcher.ApkInstallFailure("Failure [INSTALL_FAILED_NO_MATCHING_ABIS]", "").Contains("Архитектура"));
+        Check(HomeSwitcher.ApkInstallFailure("", "INSTALL_FAILED_OLDER_SDK").Contains("более новую"));
+        Check(HomeSwitcher.ApkInstallFailure("INSTALL_FAILED_UPDATE_INCOMPATIBLE", "").Contains("Подпись"));
+        Check(HomeSwitcher.ApkInstallFailure("INSTALL_FAILED_MISSING_SPLIT", "").Contains("split"));
+        Check(HomeSwitcher.ApkInstallFailure("INSTALL_FAILED_OLDER_SDK", "INSTALL_FAILED_INVALID_APK").Contains("не подтвердил"));
+        Check(!HomeSwitcher.ApkInstallFailure("private/path", "").Contains("private/path"));
+        return Task.CompletedTask;
+    }
 
     private static Task TestTransportGuard() => WithJournal(async (_, journal) =>
     {
