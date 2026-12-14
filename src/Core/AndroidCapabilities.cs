@@ -27,6 +27,9 @@ public sealed record AndroidCapabilitySnapshot(string? Manufacturer, string? Mod
 // fallback. Re-run after reconnect/update before consuming the information.
 public sealed class AndroidCapabilities(AdbClient adb)
 {
+    private sealed record ProductIdentity(string? Manufacturer, string? Model, string? Fingerprint,
+        string? Serial, string? Device, string? Name, string? Revision);
+
     public async Task<AndroidCapabilitySnapshot> CollectAsync(Device selected, CancellationToken token)
     {
         if (!selected.Ready) throw new InvalidOperationException("Сначала авторизуйте ADB на выбранном устройстве.");
@@ -34,6 +37,8 @@ public sealed class AndroidCapabilities(AdbClient adb)
         deadline.CancelAfter(TimeSpan.FromMinutes(2));
         token = deadline.Token;
         var (pinned, transportId) = await adb.PinAsync(selected.Id, token);
+        if (selected.TransportId is not null && selected.TransportId != transportId)
+            throw new InvalidOperationException("ТВ переподключён. Обновите список устройств и повторите проверку.");
         async Task<string?> Read(params string[] args)
         {
             token.ThrowIfCancellationRequested();
@@ -56,16 +61,27 @@ public sealed class AndroidCapabilities(AdbClient adb)
             catch (TimeoutException) { return null; }
         }
 
-        var manufacturer = await Read("getprop", "ro.product.manufacturer");
-        var model = await Read("getprop", "ro.product.model");
-        var fingerprint = await Read("getprop", "ro.build.fingerprint");
-        var hardwareSerial = await Read("getprop", "ro.serialno");
+        async Task<string?> Property(string key)
+        {
+            var value = await Read("getprop", key);
+            return value is null || value.Any(char.IsControl) ||
+                new[] { "unknown", "null", "none", "n/a", "0123456789ABCDEF" }.Contains(value, StringComparer.OrdinalIgnoreCase)
+                ? null : value;
+        }
+
+        async Task<ProductIdentity> Identify() => new(
+            await Property("ro.product.manufacturer") ?? await Property("ro.product.vendor.manufacturer"),
+            await Property("ro.product.model") ?? await Property("ro.product.vendor.model"),
+            await Property("ro.build.fingerprint"),
+            await Property("ro.serialno") ?? await Property("ro.boot.serialno"),
+            await Property("ro.product.device"), await Property("ro.product.name"),
+            await Property("ro.boot.hardware.revision"));
+
+        var product = await Identify();
+        var bootId = ParseBootId(await Read("cat", "/proc/sys/kernel/random/boot_id"));
         var sdk = ParseNumber(await Read("getprop", "ro.build.version.sdk"), 1);
-        var androidVersion = await Read("getprop", "ro.build.version.release");
-        var buildDisplay = await Read("getprop", "ro.build.display.id");
-        var productDevice = await Read("getprop", "ro.product.device");
-        var productName = await Read("getprop", "ro.product.name");
-        var hardwareRevision = await Read("getprop", "ro.boot.hardware.revision");
+        var androidVersion = await Property("ro.build.version.release");
+        var buildDisplay = await Property("ro.build.display.id");
         var result = new List<AndroidCapability>();
         var routes = new List<AndroidReadRoute>();
         void Add(string name, bool observed, bool advertised = false) =>
@@ -136,12 +152,11 @@ public sealed class AndroidCapabilities(AdbClient adb)
         await Probe("network-ipv6-routes", HasRouteRows, ["ip", "-6", "route", "show"]);
         await Probe("memory", value => Regex.IsMatch(value, @"(?m)^MemTotal:\s+[1-9]\d*\s+kB\b"),
             ["cat", "/proc/meminfo"]);
-        await Probe("storage", value => PerformanceSampler.ParseStorage(value) is not null,
-            ["df", "-k", "/data"], ["df", "/data"]);
-        await Probe("cpu", value => Regex.IsMatch(value, @"(?m)^cpu[ \t]+\d+[ \t]+\d+"),
-            ["cat", "/proc/stat"]);
-        await Probe("processes", value => Regex.IsMatch(value, @"(?m)^\s*(?:\S+\s+)*PID\s+\S+"),
-            ["ps", "-A"], ["ps"]);
+        await Probe("storage", value => HasKiBStorage(value) || ParseAvailableStorage(value) is not null,
+            ["df", "-k", "/data"], ["df", "-P", "-k", "/data"],
+            ["stat", "-f", "-c", "%a:%S", "/data"], ["df", "/data"]);
+        await Probe("cpu", value => PerformanceSampler.ParseCpu(value) is not null, ["cat", "/proc/stat"]);
+        await Probe("processes", HasProcessRows, ["ps", "-A"], ["ps"]);
         await Probe("thermal", value => value.Contains("Temperature{", StringComparison.Ordinal),
             ["dumpsys", "thermalservice"], ["dumpsys", "hardware_properties"]);
         await Probe("system-log", value => Regex.IsMatch(value, @"(?m)^\s*(?:--------- beginning of \w+|\d\d-\d\d \d\d:\d\d:\d\d)"),
@@ -149,21 +164,25 @@ public sealed class AndroidCapabilities(AdbClient adb)
 
         // A missing value does not prove a feature is unsupported. Incomplete
         // identity may be displayed as research, never reused for mutations.
-        var finalFingerprint = await Read("getprop", "ro.build.fingerprint");
-        var finalSerial = await Read("getprop", "ro.serialno");
+        var finalProduct = await Identify();
+        var finalBootId = ParseBootId(await Read("cat", "/proc/sys/kernel/random/boot_id"));
         var userRoute = routes.FirstOrDefault(x => x.Feature == "current-user");
         var finalUser = userRoute is null ? null : ParseCurrentUser(await Read(userRoute.Method.Split(' ')));
         var (_, finalTransportId) = await adb.PinAsync(selected.Id, token);
-        if (transportId != finalTransportId || fingerprint != finalFingerprint || hardwareSerial != finalSerial || user != finalUser)
+        if (transportId != finalTransportId || product != finalProduct ||
+            bootId != finalBootId || user != finalUser)
             throw new InvalidOperationException("Устройство или пользователь изменились во время проверки. Повторите диагностику.");
-        bool identityObserved = manufacturer is not null && model is not null && fingerprint is not null &&
-            hardwareSerial is not (null or "unknown") && user is not null;
-        return new(manufacturer, model, fingerprint, sdk, user, identityObserved, method, home, result.AsReadOnly())
+        bool identityObserved = product is { Manufacturer: not null, Model: not null, Fingerprint: not null,
+            Serial: not null } && user is not null;
+        return new(product.Manufacturer, product.Model, product.Fingerprint, sdk, user, identityObserved, method, home, result.AsReadOnly())
         {
-            AndroidVersion = androidVersion, BuildDisplay = buildDisplay, ProductDevice = productDevice,
-            ProductName = productName, HardwareRevision = hardwareRevision, Routes = routes.AsReadOnly()
+            AndroidVersion = androidVersion, BuildDisplay = buildDisplay, ProductDevice = product.Device,
+            ProductName = product.Name, HardwareRevision = product.Revision, Routes = routes.AsReadOnly()
         };
     }
+
+    private static Guid? ParseBootId(string? value) =>
+        Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty ? id : null;
 
     internal static int? ParseCurrentUser(string? output)
     {
@@ -178,6 +197,31 @@ public sealed class AndroidCapabilities(AdbClient adb)
 
     private static bool HasRouteRows(string value) => Regex.IsMatch(value,
         @"(?m)^(?:default|[0-9a-fA-F:.]+(?:/\d+)?)[ \t]+(?:via|dev|from|proto|src)\b");
+
+    internal static bool HasKiBStorage(string output) =>
+        Regex.IsMatch(output, @"\AFilesystem[ \t]+(?:1K|1024)-blocks\b", RegexOptions.IgnoreCase) &&
+        PerformanceSampler.ParseStorage(output) is not null;
+
+    internal static double? ParseAvailableStorage(string output)
+    {
+        var fields = output.Split(':');
+        return fields.Length == 2 &&
+            ulong.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var blocks) &&
+            uint.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var bytes) && bytes > 0
+            ? blocks * (double)bytes / (1024 * 1024) : null;
+    }
+
+    internal static bool HasProcessRows(string output)
+    {
+        var lines = AdbClient.Lines(output);
+        var header = lines.FirstOrDefault()?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
+        var pidColumn = Array.IndexOf(header, "PID");
+        return pidColumn >= 0 && lines.Skip(1).Any(line =>
+        {
+            var columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            return columns.Length >= header.Length && ParseNumber(columns[pidColumn], 1) is not null;
+        });
+    }
 
     internal static int? ParseNumber(string? value, int minimum) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&

@@ -8,29 +8,36 @@ internal static class AndroidCapabilityTests
         ("Modern capability scan observes role and DNS without changing device settings", () => Scan(true)),
         ("Capability scan rejects changed firmware and never uses serial fallback", () => Scan(true, changed: true)),
         ("Capability scan rejects transport replacement with identical firmware", () => Scan(true, replaced: true)),
+        ("Capability scan rejects restart when ADB reuses a transport ID", () => Scan(true, restarted: true)),
         ("Capability scan falls back on legacy output and leaves denied features unknown", () => Scan(false, legacy: true)),
         ("Capability scan refuses unauthorized and ambiguous transports", RefusesTransport),
         ("Capability parsers reject ambiguous HOME and misleading help output", Parsers)
     ];
 
-    private static async Task Scan(bool modern, bool changed = false, bool replaced = false, bool legacy = false)
+    private static async Task Scan(bool modern, bool changed = false, bool replaced = false, bool legacy = false,
+        bool restarted = false)
     {
         var fake = new FakeAdb();
         fake.Add(["devices", "-l"], "tv device transport_id:7");
         fake.Add(["-t", "7", "get-state"], "device");
         void Read(string[] args, string value, int exit = 0) =>
             fake.Add(["-t", "7", "shell", .. args], value, exit);
-        Read(["getprop", "ro.product.manufacturer"], "Xiaomi");
-        Read(["getprop", "ro.product.model"], "MIBOX4");
         var fp = modern ? "Xiaomi/oneday/oneday:12/test/user/release-keys" : "Xiaomi/oneday/oneday:9/PI/3933:user/release-keys";
-        Read(["getprop", "ro.build.fingerprint"], fp);
-        Read(["getprop", "ro.serialno"], "physical-serial");
+        void Identify(string fingerprint)
+        {
+            Read(["getprop", "ro.product.manufacturer"], "Xiaomi");
+            Read(["getprop", "ro.product.model"], "MIBOX4");
+            Read(["getprop", "ro.build.fingerprint"], fingerprint);
+            Read(["getprop", "ro.serialno"], "physical-serial");
+            Read(["getprop", "ro.product.device"], "oneday");
+            Read(["getprop", "ro.product.name"], "oneday");
+            Read(["getprop", "ro.boot.hardware.revision"], "");
+        }
+        Identify(fp);
+        Read(["cat", "/proc/sys/kernel/random/boot_id"], legacy ? "Permission denied" : "90cbd69f-98bd-447b-8340-b40fcf884dd2");
         Read(["getprop", "ro.build.version.sdk"], legacy ? "21" : modern ? "31" : "28");
         Read(["getprop", "ro.build.version.release"], legacy ? "5" : modern ? "12" : "9");
         Read(["getprop", "ro.build.display.id"], "test");
-        Read(["getprop", "ro.product.device"], "oneday");
-        Read(["getprop", "ro.product.name"], "oneday");
-        Read(["getprop", "ro.boot.hardware.revision"], "");
         var userCommand = legacy ? new[] { "dumpsys", "activity", "users" } : ["am", "get-current-user"];
         var userOutput = legacy ? "ACTIVITY MANAGER USERS\r\n  mCurrentUserId=0\r\n" : "0";
         if (legacy)
@@ -66,20 +73,28 @@ internal static class AndroidCapabilityTests
         Read(["ip", "-4", "route", "show"], "default via 192.0.2.254 dev eth0");
         Read(["ip", "-6", "route", "show"], "fe80::/64 dev eth0");
         Read(["cat", "/proc/meminfo"], "MemTotal: 1048576 kB");
-        Read(["df", "-k", "/data"], "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/test 102400 51200 51200 50% /data");
-        Read(["cat", "/proc/stat"], legacy ? "cat: /proc/stat: Permission denied" : "cpu 1 2 3 4");
-        Read(["ps", "-A"], legacy ? "bad option" : "USER PID PPID VSZ");
-        if (legacy) Read(["ps"], "USER PID PPID VSZ");
+        Read(["df", "-k", "/data"], legacy
+            ? "Filesystem 512-blocks Used Available Use% Mounted on\n/dev/test 102400 51200 51200 50% /data"
+            : "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/test 102400 51200 51200 50% /data");
+        if (legacy)
+        {
+            Read(["df", "-P", "-k", "/data"], "Unknown option");
+            Read(["stat", "-f", "-c", "%a:%S", "/data"], "12800:4096");
+        }
+        Read(["cat", "/proc/stat"], legacy ? "cat: /proc/stat: Permission denied" : "cpu 1 2 3 4 5 6 7 8");
+        Read(["ps", "-A"], legacy ? "USER PID PPID VSZ" : "USER PID PPID VSZ\nroot 1 0 65536");
+        if (legacy) Read(["ps"], "USER PID PPID VSZ\r\nroot 1 0 65536");
         Read(["dumpsys", "thermalservice"], "Can't find service: thermalservice");
         Read(["dumpsys", "hardware_properties"], "Permission Denial");
         Read(["logcat", "-d", "-t", "1"], "--------- beginning of main");
-        Read(["getprop", "ro.build.fingerprint"], changed ? "another/build" : fp);
-        Read(["getprop", "ro.serialno"], "physical-serial");
+        Identify(changed ? "another/build" : fp);
+        Read(["cat", "/proc/sys/kernel/random/boot_id"], restarted ? "4d235c7a-4fdb-4574-bb5b-1e7dbf7fef62" :
+            legacy ? "Permission denied" : "90cbd69f-98bd-447b-8340-b40fcf884dd2");
         Read(userCommand, userOutput);
         fake.Add(["devices", "-l"], replaced ? "tv device transport_id:8" : "tv device transport_id:7");
         fake.Add(["-t", replaced ? "8" : "7", "get-state"], "device");
         var service = new AndroidCapabilities(new AdbClient(fake));
-        if (changed || replaced)
+        if (changed || replaced || restarted)
         {
             try { await service.CollectAsync(new("tv", "device", null), default); }
             catch (InvalidOperationException) { fake.Verify(); return; }
@@ -110,6 +125,15 @@ internal static class AndroidCapabilityTests
             catch (InvalidOperationException) { fake.Verify(); continue; }
             throw new Exception("Untrusted ADB transport was accepted");
         }
+        var replaced = new FakeAdb();
+        replaced.Add(["devices", "-l"], "tv device transport_id:7");
+        replaced.Add(["devices", "-l"], "tv device transport_id:8");
+        replaced.Add(["-t", "8", "get-state"], "device");
+        var client = new AdbClient(replaced);
+        var selected = (await client.DevicesAsync(default)).Single();
+        try { await new AndroidCapabilities(client).CollectAsync(selected, default); }
+        catch (InvalidOperationException) { replaced.Verify(); return; }
+        throw new Exception("Stale selection was accepted");
     }
 
     private static Task Parsers()
@@ -121,6 +145,16 @@ internal static class AndroidCapabilityTests
         Check(!AndroidCapabilities.Advertises("disable-user-other", "disable-user"));
         Check(AndroidCapabilities.Advertises("  disable-user [--user USER] PACKAGE", "disable-user"));
         Check(AndroidCapabilities.ParseNumber("unknown", 1) is null && AndroidCapabilities.ParseNumber("0", 1) is null);
+        Check(PerformanceSampler.ParseCpu("cpu 1 2 3 4") is null);
+        Check(!AndroidCapabilities.HasProcessRows("USER PID PPID VSZ"));
+        Check(!AndroidCapabilities.HasProcessRows("USER PID PPID VSZ\nroot X 0 65536"));
+        Check(AndroidCapabilities.HasProcessRows("PID USER COMMAND\n1 root /init"));
+        const string data = "\n/dev/test 102400 51200 51200 50% /data";
+        Check(AndroidCapabilities.HasKiBStorage("Filesystem 1K-blocks Used Available Use% Mounted on" + data));
+        Check(!AndroidCapabilities.HasKiBStorage("Filesystem 512-blocks Used Available Use% Mounted on" + data));
+        Check(!AndroidCapabilities.HasKiBStorage(data));
+        Check(AndroidCapabilities.ParseAvailableStorage("12800:4096") == 50);
+        Check(AndroidCapabilities.ParseAvailableStorage("12800:0") is null);
         return Task.CompletedTask;
     }
 

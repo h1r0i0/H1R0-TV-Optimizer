@@ -11,9 +11,11 @@ if (args is ["--android-capabilities", var capabilityAdb, var capabilitySerial, 
         Console.WriteLine($"{capability.Name}: {capability.Evidence}");
     foreach (var route in snapshot.Routes)
         Console.WriteLine($"{route.Feature}: {route.Method}");
-    Check(snapshot.IdentityObserved && snapshot.Sdk == int.Parse(expectedSdk));
+    if (!snapshot.IdentityObserved || snapshot.Sdk != int.Parse(expectedSdk))
+        throw new InvalidOperationException("The selected TV image did not provide the expected SDK and identity evidence.");
     foreach (var feature in new[] { "android-tv", "current-user", "package-inventory", "network-interfaces", "memory", "storage", "processes" })
-        Check(snapshot.EvidenceFor(feature) == CapabilityEvidence.ObservedRead);
+        if (snapshot.EvidenceFor(feature) != CapabilityEvidence.ObservedRead)
+            throw new InvalidOperationException($"Required TV read probe failed: {feature}.");
     Console.WriteLine("PASS official TV image: read-only capability discovery");
     return 0;
 }

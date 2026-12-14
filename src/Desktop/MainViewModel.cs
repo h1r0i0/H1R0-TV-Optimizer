@@ -23,6 +23,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private Device? selectedDevice;
     private Discovery? selectedService;
     private Report? report;
+    private IReadOnlyList<DiagnosticSection> capabilitySections = [];
     private string search = "";
     private string status = "Выберите официальные Android Platform Tools.";
     private string adbPath = "Путь к ADB не указан.";
@@ -38,11 +39,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ICommand Connect { get; }
     public ICommand Pair { get; }
     public ICommand Diagnose { get; }
+    public ICommand DiagnoseCapabilities { get; }
     public ICommand Cancel { get; }
 
     public IReadOnlyList<Device> Devices { get; private set; } = [];
     public IReadOnlyList<Discovery> Services { get; private set; } = [];
-    public IEnumerable<DiagnosticSection> Sections => report?.Sections ?? [];
+    public IEnumerable<DiagnosticSection> Sections => capabilitySections.Concat(report?.Sections ?? []);
     public IEnumerable<PackageInfo> FilteredPackages => report?.Packages
         .Where(x => x.Name.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)) ?? [];
     public string ReportOwner => report is null ? "Выберите устройство и соберите диагностику." :
@@ -67,6 +69,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (updatingDevices) return;
             var previous = selectedDevice;
             if (!Set(ref selectedDevice, value)) return;
+            SetCapabilities([]);
             if (previous?.Id != value?.Id || value?.Ready != true)
             {
                 SetReport(null);
@@ -147,6 +150,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             }
             SetReport(result);
             Status = $"Диагностика завершена. Пакетов в отчёте: {result.Packages.Count}.";
+        }), _ => CanUseAdb && SelectedDevice?.Ready == true);
+        DiagnoseCapabilities = new ActionCommand(_ => RunAsync(async token =>
+        {
+            var device = SelectedDevice!;
+            SetCapabilities([]);
+            var snapshot = await new AndroidCapabilities(adb!).CollectAsync(device, token);
+            if (SelectedDevice != device) return;
+            SetCapabilities(DescribeCapabilities(snapshot));
+            Status = "Проверка возможностей завершена. Отчёт отражает состояние на момент замера.";
         }), _ => CanUseAdb && SelectedDevice?.Ready == true);
         Cancel = new ActionCommand(_ => { active?.Cancel(); return Task.CompletedTask; }, _ => active is not null);
 
@@ -291,6 +303,35 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         Notify(nameof(AiPreview));
         Notify(nameof(PackageExplanation));
         AiResult = "";
+    }
+
+    private void SetCapabilities(IReadOnlyList<DiagnosticSection> value)
+    {
+        capabilitySections = value;
+        Notify(nameof(Sections));
+    }
+
+    private static DiagnosticSection[] DescribeCapabilities(AndroidCapabilitySnapshot snapshot)
+    {
+        var limits = snapshot.IdentityObserved ? "Идентификация наблюдалась" : "Идентификация неполная";
+        var methods = snapshot.Routes.ToDictionary(route => route.Feature, route => route.Method);
+        return [
+            new("Проверка возможностей ADB", $"{DateTimeOffset.Now:g} · {limits}"),
+            new("Производитель и модель", snapshot.Model is { } model ? $"{snapshot.Manufacturer} {model}".Trim() : null),
+            new("Версия Android", snapshot.AndroidVersion is { } version ? $"{version} · API {snapshot.Sdk}" : null),
+            new("Прошивка", snapshot.BuildDisplay),
+            new("Build fingerprint", snapshot.Fingerprint),
+            new("Продукт и код устройства", string.Join(" / ", new[] { snapshot.ProductName, snapshot.ProductDevice }.OfType<string>())),
+            new("Аппаратная ревизия", snapshot.HardwareRevision),
+            new("Главный экран", snapshot.ResolvedHome is { } home ? $"{home} ({snapshot.HomeResolver})" : null),
+            .. snapshot.Capabilities.Select(item => new DiagnosticSection(item.Name, item.Evidence switch
+            {
+                CapabilityEvidence.ObservedRead => methods.TryGetValue(item.Name, out var method)
+                    ? $"Чтение подтверждено · {method}" : "Чтение подтверждено",
+                CapabilityEvidence.AdvertisedOnly => "Синтаксис указан в справке",
+                _ => "Возможность не подтверждена"
+            }))
+        ];
     }
 
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)

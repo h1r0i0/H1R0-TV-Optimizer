@@ -83,7 +83,10 @@
         <DockPanel Margin="4">
           <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="{Binding ReportOwner}" Margin="0,0,0,7" TextWrapping="Wrap"/>
-            <Button Content="Собрать диагностику" Command="{Binding Diagnose}" HorizontalAlignment="Left"/>
+            <WrapPanel>
+              <Button Content="Собрать диагностику" Command="{Binding Diagnose}"/>
+              <Button Content="Проверить возможности ADB" Command="{Binding DiagnoseCapabilities}"/>
+            </WrapPanel>
           </StackPanel>
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <ItemsControl ItemsSource="{Binding Sections}">

@@ -30,3 +30,11 @@
 - На `55eea7c` проверка первой активности лаунчера завершилась ошибкой foreground после успешных проверок ADB, каталога и отката пакета. [CI лаунчера](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49292751008)
 - Достоверное измерение рекламной фильтрации, DRM и OTA невозможно заменить результатом диагностического чтения или имитатором ADB.
 - SHA сборки, автоматические тесты и ссылки на актуальные прогоны приведены в [VERIFICATION.md](VERIFICATION.md).
+
+## Передача движка Android TV
+
+- Точка входа: `src/Core/AndroidCapabilities.cs`, выбор транспорта: `src/Core/Adb.cs`.
+- Windows: «Диагностика» → «Проверить возможности ADB», отрисовка в `src/Desktop/MainViewModel.cs`.
+- Автотесты: `tests/Tests/AndroidCapabilityTests.cs`. Образы TV: отдельный флаг `H1R0_CAPABILITY_PROBE` в `scripts/Test-AndroidTv.sh` и [Android TV Capabilities](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/workflows/android-capabilities.yml).
+- Интерфейс и ограничения: [ADAPTIVE_COMPATIBILITY.md](ADAPTIVE_COMPATIBILITY.md). Независимые замечания по ветке ChatGPT: [LAUNCHER_REVIEW.md](LAUNCHER_REVIEW.md).
+- API 26 и 28 прошли первичный прогон `d11e874`. На API 31 и 36 первичный прогон прошёл до чтения накопителя, затем завершился ошибкой. Добавлены проверки `df -P -k` и `stat -f` с явным размером блока. Физические Xiaomi Mi Box S на Android 9 и 12 остаются отдельным этапом. [Первый прогон](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49402656877)

@@ -11,7 +11,11 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 
 "$tools/sdkmanager" --licenses < <(yes) > /dev/null
-"$tools/sdkmanager" --install emulator platform-tools platforms\;android-36 build-tools\;36.0.0 "$image"
+packages=(emulator platform-tools "$image")
+if [[ ${H1R0_CAPABILITY_PROBE:-0} != 1 ]]; then
+    packages+=(platforms\;android-36 build-tools\;36.0.0)
+fi
+"$tools/sdkmanager" --install "${packages[@]}"
 "$tools/avdmanager" create avd --force --name "$name" --package "$image" --device tv_1080p <<< no
 df -h "$ANDROID_AVD_HOME"
 if [ "$(df --output=avail -k "$ANDROID_AVD_HOME" | tail -1)" -lt 8388608 ]; then
@@ -28,7 +32,15 @@ emulator_pid=$!
 
 cleanup() {
     local status=$?
-    if [ "$status" -ne 0 ]; then tail -100 "$log" >&2; fi
+    if [ "$status" -ne 0 ]; then
+        if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
+            for command in 'df -k /data' 'df -P -k /data' 'stat -f -c %a:%S /data'; do
+                timeout 10 "$adb" -s "$serial" shell "$command" >&2 || true
+            done
+        else
+            tail -100 "$log" >&2
+        fi
+    fi
     if kill -0 "$emulator_pid" 2>/dev/null; then
         timeout 10 "$adb" -s "$serial" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
     fi
