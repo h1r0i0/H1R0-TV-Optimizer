@@ -13,6 +13,38 @@
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     </Border>
     <TabControl Background="#101016" BorderBrush="{StaticResource Line}" Padding="0,13,0,0">
+      <TabItem Header="Главная">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <Border Background="{StaticResource Panel}" CornerRadius="12" Padding="18" Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock Text="{Binding DashboardDevice}" FontSize="26" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding DashboardState}" Foreground="{StaticResource Accent}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding DashboardUpdated}" Foreground="{StaticResource Muted}" Margin="0,4,0,10"/>
+                <WrapPanel>
+                  <Button Content="Обновить устройства" Command="{Binding Refresh}"/>
+                  <Button Content="Собрать диагностику" Command="{Binding Diagnose}"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <ItemsControl ItemsSource="{Binding DashboardMetrics}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Width="262" MinHeight="90" Padding="14" Margin="0,0,8,8"
+                          CornerRadius="9" Background="{StaticResource Panel}">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Display}" Margin="0,6,0,0" Foreground="{StaticResource Accent}"
+                                 FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="Устройства">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">

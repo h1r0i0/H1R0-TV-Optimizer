@@ -78,6 +78,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 FirmwareReview = "Выберите ТВ и источник профилей.";
                 OtaReport = "Выберите локальный ZIP Android OTA.";
             }
+            RefreshDashboard();
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -265,6 +266,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void SetReport(Report? value)
     {
         report = value;
+        lastDiagnosticAt = value is null ? null : DateTimeOffset.Now;
+        RefreshDashboard();
         Notify(nameof(Sections));
         Notify(nameof(FilteredPackages));
         Notify(nameof(ReportOwner));
