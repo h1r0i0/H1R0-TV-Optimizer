@@ -25,6 +25,8 @@
 
 ## Известные ограничения и CI
 
+- Собрана внутренняя версия 0.5 Beta из `9e279da982d8f35403107f8afcf42c07e2a07f50`. Локально прошли 41 из 41 автоматических тестов. Установщик, portable, APK из существующего комплекта, SPDX SBOM, SHA-256 и полный SHA исходников находятся в `artifacts/optimizer-9e279da/H1R0-TV-Optimizer-0.5.0-beta`. Portable запущен с диска Z: по пути с кириллицей, контрольные суммы всех файлов из манифеста совпали.
+- Прогоны для SHA сборки: [Windows CI](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49295108932) и [Android TV CI](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49295108869). В ветке лаунчера [Windows CI](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49294583321) для `d2876a8` прошёл, [Android TV CI](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49294583346) проверяется отдельно.
 - На `55eea7c` проверка первой активности лаунчера завершилась ошибкой foreground после успешных проверок ADB, каталога и отката пакета. [CI лаунчера](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49292751008)
 - Достоверное измерение рекламной фильтрации, DRM и OTA невозможно заменить результатом диагностического чтения или имитатором ADB.
 - SHA сборки, автоматические тесты и ссылки на актуальные прогоны приведены в [VERIFICATION.md](VERIFICATION.md).
