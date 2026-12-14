@@ -74,12 +74,12 @@ if tesseract ready.ppm stdout --psm 11 2>/dev/null | grep -qi 'Searching for acc
         screen_text after-f11.ppm
     fi
 fi
-for step in {1..5}; do
+for step in {1..8}; do
     page="setup-$step.ppm"
     monitor "screendump $work/$page"
     screen_text "$page"
     page_text=$(tesseract "$page" stdout --psm 11 2>/dev/null || true)
-    if grep -Eq 'Welcome to LineageOS|Select your language|Date & time' <<< "$page_text"; then
+    if grep -Eq 'Welcome to LineageOS|^Language$|Select your language|Date & time' <<< "$page_text"; then
         monitor 'sendkey ret'
         sleep 4
     else
