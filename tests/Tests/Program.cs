@@ -60,6 +60,27 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
 
 var cases = new (string Name, Func<Task> Run)[]
 {
+    ("Higher-priority stock HOME blocks mutation", async () =>
+    {
+        const string stock = "com.google.android.tvlauncher/.MainActivity";
+        const string candidates = """
+            priority=2 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true
+              ActivityInfo:
+                name=com.google.android.tvlauncher.MainActivity
+                packageName=com.google.android.tvlauncher
+            priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true
+              ActivityInfo:
+                name=org.h1r0.tv.launcher.HomeActivity
+                packageName=org.h1r0.tv.launcher
+            """;
+        await Throws<InvalidOperationException>(() =>
+        {
+            HomeSwitcher.VerifyHomePriorities(candidates, stock, HomeSwitcher.LauncherComponent);
+            return Task.CompletedTask;
+        });
+        HomeSwitcher.VerifyHomePriorities(candidates.Replace("priority=2", "priority=0"), stock, HomeSwitcher.LauncherComponent);
+    }),
+
     ("HOME component parsing enforces shell-safe canonical names and exact foreground user", () =>
     {
         Check(HomeSwitcher.TryNormalize("org.h1r0.tv.launcher/org.h1r0.tv.launcher.HomeActivity", out var home));

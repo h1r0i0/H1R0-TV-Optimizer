@@ -53,6 +53,9 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         if (File.Exists(path)) throw new InvalidOperationException("Сначала завершите ожидающее восстановление.");
         await CheckStock(preview.DeviceId, identity, preview.Original, token);
         await CheckLauncher(preview.DeviceId, identity, preview.ApkSha256, token);
+        var candidates = await Shell(preview.DeviceId, token, "cmd", "package", "query-activities", "--user", User(identity.UserId),
+            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME");
+        VerifyHomePriorities(candidates, preview.Original, LauncherComponent);
         await CheckForeground(preview.DeviceId, identity.UserId, LauncherComponent, token);
         await VerifyIdentity(preview.DeviceId, identity, token);
         token.ThrowIfCancellationRequested();
@@ -224,6 +227,26 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         throw new InvalidOperationException("Домашний экран не стал активным. Откройте пробный запуск и проверьте пульт.");
     }
 
+    public static void VerifyHomePriorities(string output, string original, string target)
+    {
+        if (!TryNormalize(original, out _) || !TryNormalize(target, out _))
+            throw new InvalidOperationException("Android не подтвердил кандидатов HOME.");
+        var candidates = CandidatePriority().Matches(output);
+        int? PriorityOf(string component)
+        {
+            var package = component.Split('/')[0];
+            var matches = candidates.Where(match => match.Groups[2].Value == package).ToArray();
+            return matches.Length == 1 && int.TryParse(matches[0].Groups[1].Value, CultureInfo.InvariantCulture, out int priority)
+                ? priority : null;
+        }
+        var originalPriority = PriorityOf(original);
+        var targetPriority = PriorityOf(target);
+        if (originalPriority is null || targetPriority is null)
+            throw new InvalidOperationException("Приоритеты HOME недоступны. Роль сохранена.");
+        if (originalPriority > targetPriority)
+            throw new InvalidOperationException($"Прошивка отдаёт приоритет штатному HOME ({originalPriority} против {targetPriority}). Роль сохранена.");
+    }
+
     public static bool ForegroundMatches(string output, int user, string expected) =>
         AdbClient.Lines(output).Any(line =>
         {
@@ -264,4 +287,6 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     private static partial Regex ApkPath();
     [GeneratedRegex(@"^(?:topResumedActivity|mResumedActivity)\s*[:=]\s*ActivityRecord\{[^\r\n]*?\bu([0-9]+)\s+([^\s}]+)")]
     private static partial Regex Resumed();
+    [GeneratedRegex(@"(?m)^[ \t]*priority=(-?[0-9]+)\b[^\r\n]*\r?\n(?:(?![ \t]*priority=)[^\r\n]*\r?\n)*?[ \t]*packageName=([A-Za-z0-9_.]+)\b")]
+    private static partial Regex CandidatePriority();
 }

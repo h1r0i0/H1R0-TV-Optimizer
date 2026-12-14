@@ -4,6 +4,11 @@
 
 Windows CI коммита `430a3f0` прошёл. [Android TV CI](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49179446684) завершился ошибкой: при пробном запуске UIAutomator обнаруживал штатный Google TV Launcher; в журнале также зафиксировано падение SystemUI и портретная геометрия виртуального устройства. Исправление разделяет пробный запуск и назначение HOME, а также задаёт ТВ-профиль AVD. До нового успешного прогона навигация и смена HOME не считаются проверенными.
 
+## Кандидат 0.5 Beta
+
+- Windows CI завершился успешно. Установщик, portable, APK, SBOM и SHA-256 собраны локально. Portable запущен с диска Z: по пути с кириллицей. [Windows CI](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49190899782) [Кандидат в черновике](https://github.com/h1r0i0/H1R0-TV-Optimizer/releases/tag/untagged-27429eb60dcc92c96dad)
+- На Android TV Emulator прошли установка APK, пробный запуск, D-pad и проверка возврата штатного HOME. Положительный тест назначения не прошёл. Штатный компонент с приоритетом 2 остался активным при приоритете H1R0 0. [Эмулятор](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49190899790)
+
 ## 0.3.0-alpha
 
 | Среда | Что проверено | Результат |
