@@ -1,6 +1,7 @@
 package org.h1r0.tv.launcher;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -60,11 +61,14 @@ public final class HomeActivity extends Activity {
         root.setBackgroundColor(Color.parseColor("#101016"));
         File art = new File(getFilesDir(), "wallpaper.jpg");
         if (art.isFile()) {
-            ImageView image = new ImageView(this);
-            image.setImageBitmap(BitmapFactory.decodeFile(art.getPath()));
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setAlpha(.32f);
-            root.addView(image, new FrameLayout.LayoutParams(-1, -1));
+            Bitmap wallpaper = readWallpaper(art);
+            if (wallpaper != null) {
+                ImageView image = new ImageView(this);
+                image.setImageBitmap(wallpaper);
+                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                image.setAlpha(.32f);
+                root.addView(image, new FrameLayout.LayoutParams(-1, -1));
+            }
         }
 
         LinearLayout content = new LinearLayout(this);
@@ -218,6 +222,44 @@ public final class HomeActivity extends Activity {
             }).show();
     }
 
+    private int wallpaperEdge() {
+        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        return WallpaperLimits.edge(manager == null || manager.isLowRamDevice(),
+            manager == null ? 0 : manager.getMemoryClass());
+    }
+
+    private BitmapFactory.Options wallpaperOptions(BitmapFactory.Options bounds) throws java.io.IOException {
+        int sample = WallpaperLimits.sample(bounds.outWidth, bounds.outHeight, wallpaperEdge());
+        if (sample == 0) throw new java.io.IOException("Unsupported wallpaper dimensions");
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        options.inPreferredConfig = Bitmap.Config.RGB_565;
+        options.inScaled = false;
+        return options;
+    }
+
+    private Bitmap checkedWallpaper(Bitmap bitmap) throws java.io.IOException {
+        if (bitmap == null) throw new java.io.IOException("Wallpaper decode failed");
+        if (!WallpaperLimits.acceptDecoded(bitmap.getWidth(), bitmap.getHeight(),
+                bitmap.getAllocationByteCount(), wallpaperEdge())) {
+            bitmap.recycle();
+            throw new java.io.IOException("Wallpaper decode exceeds budget");
+        }
+        return bitmap;
+    }
+
+    private Bitmap readWallpaper(File file) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getPath(), bounds);
+            return checkedWallpaper(BitmapFactory.decodeFile(file.getPath(), wallpaperOptions(bounds)));
+        } catch (java.io.IOException | RuntimeException | OutOfMemoryError ex) {
+            // A damaged or oversized local image must not break the HOME screen.
+            return null;
+        }
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != WALLPAPER || resultCode != RESULT_OK || data == null || data.getData() == null) return;
@@ -228,22 +270,18 @@ public final class HomeActivity extends Activity {
             try (InputStream input = getContentResolver().openInputStream(data.getData())) {
                 BitmapFactory.decodeStream(input, null, options);
             }
-            if (options.outWidth < 1 || options.outHeight < 1) throw new java.io.IOException();
-            options.inSampleSize = 1;
-            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1920)
-                options.inSampleSize *= 2;
-            options.inJustDecodeBounds = false;
+            BitmapFactory.Options decode = wallpaperOptions(options);
             Bitmap bitmap;
             try (InputStream input = getContentResolver().openInputStream(data.getData())) {
-                bitmap = BitmapFactory.decodeStream(input, null, options);
+                if (input == null) throw new java.io.IOException();
+                bitmap = checkedWallpaper(BitmapFactory.decodeStream(input, null, decode));
             }
-            if (bitmap == null) throw new java.io.IOException();
             try (FileOutputStream stream = new FileOutputStream(temporary)) {
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)) throw new java.io.IOException();
             } finally { bitmap.recycle(); }
             if (!temporary.renameTo(new File(getFilesDir(), "wallpaper.jpg"))) throw new java.io.IOException();
-        } catch (java.io.IOException | SecurityException ex) {
-            message("Не удалось открыть выбранное изображение.");
+        } catch (java.io.IOException | RuntimeException | OutOfMemoryError ex) {
+            message("Не удалось открыть изображение в пределах памяти устройства.");
         } finally {
             if (temporary.isFile()) temporary.delete();
         }

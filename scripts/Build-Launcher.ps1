@@ -43,6 +43,13 @@ try {
     Invoke-Checked (Android-Tool 'aapt2' '.exe') @('compile','--dir',(Path-Argument (Join-Path $root 'launcher/res')),'-o',(Path-Argument $resources))
     Invoke-Checked (Android-Tool 'aapt2' '.exe') @('link','-I',(Path-Argument $androidJar),'--manifest',
         (Path-Argument (Join-Path $root 'launcher/AndroidManifest.xml')),'-o',(Path-Argument $raw),(Path-Argument $resources))
+    # Run the pure Java memory-budget tests before packaging the Android APK.
+    $wallpaperTests = Join-Path $stage 'wallpaper-tests'
+    New-Item -ItemType Directory -Force $wallpaperTests | Out-Null
+    Invoke-Checked (Join-Path $jdk 'javac') @('-encoding','UTF-8','--release','8','-d',(Path-Argument $wallpaperTests),
+        (Path-Argument (Join-Path $root 'launcher/src/org/h1r0/tv/launcher/WallpaperLimits.java')),
+        (Path-Argument (Join-Path $root 'launcher/tests/WallpaperLimitsTest.java')))
+    Invoke-Checked (Join-Path $jdk 'java') @('-cp',(Path-Argument $wallpaperTests),'org.h1r0.tv.launcher.WallpaperLimitsTest')
     $source = @(Get-ChildItem (Join-Path $root 'launcher/src') -Recurse -Filter '*.java' | ForEach-Object { Path-Argument $_.FullName })
     Invoke-Checked (Join-Path $jdk 'javac') (@('-encoding','UTF-8','--release','8',
         '-classpath',(Path-Argument $androidJar),'-d',(Path-Argument $classes)) + $source)

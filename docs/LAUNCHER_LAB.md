@@ -194,3 +194,15 @@ continue-on-error or persistence assertion weakening. A lab failure remains
 visible and blocks a claim of persistent HOME support. Probe dispatches
 continue to run only the selected image probes. Standard results do not
 certify the lab or physical hardware.
+
+## Launcher wallpaper budget (Mi Box S priority)
+
+Both existing and newly selected wallpapers now use a bounds-first decode,
+power-of-two downsampling, a 1280px edge for low-RAM / <=128MiB app heaps
+and 1920px otherwise, RGB_565 preference and an actual decoded allocation
+check. Inputs above 100M pixels or 32768px per edge are rejected. Corrupted
+or unallocatable stored art falls back to the normal background; failed
+imports preserve the existing file. Pure Java limit tests run before APK
+packaging. This limits bitmap allocation, not total launcher memory; actual
+RAM, responsiveness and image-decoder behavior still need physical testing.
+No HOME or system setting change, no universal engine change.
