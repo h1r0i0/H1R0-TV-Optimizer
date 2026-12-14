@@ -49,6 +49,7 @@ public sealed partial class MainViewModel
                 $"Устройство в метаданных: {OtaMatch(result.DeviceMatches)}\n" +
                 $"Исходная сборка: {OtaMatch(result.BuildMatches)} · исходная версия: {OtaMatch(result.IncrementalMatches)}\n" +
                 $"Тип OTA: {result.OtaType ?? "недоступен"}\nЦелевая сборка: {result.TargetBuild ?? "недоступна"}\n" +
+                $"{result.MetadataStatus}\n" +
                 "Подпись производителя и совместимость аппаратной ревизии требуют отдельного подтверждения.";
             Status = "Локальный отчёт OTA сформирован.";
         }

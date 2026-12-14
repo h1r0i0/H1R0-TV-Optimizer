@@ -124,6 +124,33 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
+      <TabItem Header="Реклама и данные">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <Button Content="Собрать диагностику" Command="{Binding Diagnose}" HorizontalAlignment="Left"/>
+            <TextBlock Text="{Binding PrivacySummary}" TextWrapping="Wrap" Margin="0,6,0,8"/>
+            <TextBlock Text="{Binding DnsPreview}" TextWrapping="Wrap"/>
+            <Button Content="Подготовить фильтрацию DNS" Command="{Binding PrepareDns}" HorizontalAlignment="Left"/>
+            <TextBlock Text="Проверка и подтверждение сетевого изменения доступны во вкладке «Сеть»." TextWrapping="Wrap" Margin="0,4,0,8"/>
+            <ItemsControl ItemsSource="{Binding PrivacyObservations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="12" Margin="0,5,0,0">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Package}" Foreground="{StaticResource Accent}" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Category}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding ReportedFirmware}" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Finding}" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Recovery}" TextWrapping="Wrap"/>
+                      <TextBox Text="{Binding Source, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="AI Diagnostics">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">

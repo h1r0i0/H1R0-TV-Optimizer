@@ -64,6 +64,34 @@ internal static class FirmwareProfileTests
             var bundled = await FirmwareProfiles.LoadBundledAsync(default);
             Check(bundled.Match(new("TCL", "43P735", "arbitrary", "test", 0), null) is null);
         }),
+        ("Expanded community observations remain model-specific and cannot authorize optimization", async () =>
+        {
+            Check(FirmwareObservations.ForModel("Sony", "KD-65XH9296").Single().Package == "com.youview.poa");
+            Check(FirmwareObservations.ForModel("Sony", "KD-55XH9096").All(x => x.Package != "com.youview.poa"));
+            Check(FirmwareObservations.ForModel("Xiaomi", "MiTV4I").Any(x => x.Package == "com.droidlogic.tvinput"));
+            Check(FirmwareObservations.ForModel("TCL", "32S6200").Any(x => x.Package == "com.tcl.guard"));
+            Check(FirmwareObservations.ForModel("TCL", "Smart_TV").Count == 0);
+            var catalog = await FirmwareProfiles.LoadBundledAsync(default);
+            foreach (var item in new[] { ("Sony", "KD-55XH9096"), ("Sony", "KD-65XH9296"),
+                ("Sony", "XBR-65X900H"), ("Xiaomi", "MiTV4I"), ("TCL", "32S6200") })
+            {
+                var notes = FirmwareObservations.ForModel(item.Item1, item.Item2);
+                Check(notes.Count > 0 && notes.All(x => Uri.TryCreate(x.Source, UriKind.Absolute, out var uri) && uri.Scheme == "https"));
+                Check(catalog.Match(new(item.Item1, item.Item2, "unverified/build", "test", 0), null) is null);
+            }
+        }),
+        ("Priority Mi Box S first generation notes are research-only and never match a different generation", async () =>
+        {
+            var notes = FirmwareObservations.ForModel("Xiaomi", "MIBOX4");
+            Check(notes.Count == 12);
+            Check(notes.SequenceEqual(FirmwareObservations.ForModel("xiaomi", "MDZ-22-AB")));
+            Check(notes.Any(x => x.Package == "com.xiaomi.android.tvsetup.partnercustomizer"));
+            Check(notes.Any(x => x.Package == "com.xiaomi.mitv.updateservice"));
+            Check(FirmwareObservations.ForModel("Xiaomi", "MDZ-28-AA").Count == 0);
+            Check(FirmwareObservations.ForModel("Other", "MIBOX4").Count == 0);
+            var catalog = await FirmwareProfiles.LoadBundledAsync(default);
+            Check(catalog.Match(new("Xiaomi", "MIBOX4", "Xiaomi/oneday/oneday:9/PI/3933:user/release-keys", "test", 0), null) is null);
+        }),
         ("Safe and extended plans preserve required packages and reject missing dependencies", () =>
         {
             var profile = Parse(Sample).Match(new("H1R0", "Test TV", "test/build:1", "fixture", 0), "r2")!;
@@ -96,6 +124,9 @@ internal static class FirmwareProfileTests
             Check(mismatch.ChecksumMatches == false && mismatch.BuildMatches is null);
             var checkedFile = await OtaInspector.InspectAsync(path, valid.Sha256, "board", "other/build", null, default);
             Check(checkedFile.ChecksumMatches == true && checkedFile.DeviceMatches == false && checkedFile.BuildMatches == false);
+            await File.AppendAllTextAsync(path, "unexpected trailing data");
+            var malformed = await OtaInspector.InspectAsync(path, null, "board2", "exact/build", "42", default);
+            Check(malformed.DeviceMatches is null && malformed.TargetBuild is null && malformed.Sha256 != valid.Sha256);
         }
         finally { File.Delete(path); }
     }
