@@ -1,4 +1,5 @@
 using H1R0.TV;
+using Microsoft.Data.Sqlite;
 
 internal static class OptimizationTests
 {
@@ -18,8 +19,35 @@ internal static class OptimizationTests
         ("Cancelled rollback is retryable after restart", TestInterruptedRestore),
         ("Stale plans and firmware changes stop all writes", TestStalePlan),
         ("Automatic optimization uses an exact bundled profile and restores the original state", TestAutomatic),
+        ("Last optimization restores in reverse order and can resume after failure", TestGroupedRestore),
         ("Export/import is bounded and duplicate transfers are ignored", TestTransfer)
     ];
+
+    private static Task TestGroupedRestore() => WithJournal(async (path, journal) =>
+    {
+        var tv = new FakeTv();
+        var service = new OptimizationService(tv, journal);
+        foreach (var package in new[] { FixturePackage, OtherPackage })
+            await service.ApplyAsync(await service.PlanAsync("tv", package, default), default);
+        // Simulate a persisted sequence with two actions from one run.
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO optimization_steps(operation_id, run_id) SELECT id, 'test-run' FROM operations";
+            command.ExecuteNonQuery();
+        }
+        var reopened = new RecoveryJournal(path);
+        var latest = reopened.LatestOptimization(tv.Identity);
+        Check(latest.Select(entry => entry.Package.Name).SequenceEqual([OtherPackage, FixturePackage]));
+        tv.OnWrite = _ => throw new TimeoutException();
+        var recovery = new OptimizationService(tv, reopened);
+        await ThrowsAsync<TimeoutException>(() => recovery.RestoreLatestAsync("tv", tv.Identity, latest.Select(x => x.Id).ToArray(), default));
+        Check(reopened.List().Select(entry => entry.Status).SequenceEqual(["pending", "applied"]));
+        tv.OnWrite = null;
+        await recovery.RestoreLatestAsync("tv", tv.Identity, latest.Select(x => x.Id).ToArray(), default);
+        Check(reopened.List().All(entry => entry.Status == "restored"));
+    });
 
     private static Task TestAutomatic() => WithJournal(async (_, journal) =>
     {
@@ -38,7 +66,11 @@ internal static class OptimizationTests
         tv.HardwareRevision = null;
         await service.ApplyAutomaticAsync(plan, default);
         Check((await service.PlanAutomaticAsync("tv", default)).Steps.Count == 0);
-        await service.RestoreAsync("tv", journal.List().Single().Id, default);
+        var changes = journal.LatestOptimization(tv.Identity);
+        var entryId = changes.Single().Id;
+        await ThrowsAsync<InvalidOperationException>(() => service.RestoreLatestAsync("tv", tv.Identity, [entryId + 1], default));
+        await service.RestoreLatestAsync("tv", tv.Identity, [entryId], default);
+        Check(journal.LatestOptimization(tv.Identity).Count == 0);
         Check(tv.Writes.SequenceEqual([EnabledState.DisabledUser, EnabledState.Enabled]));
     });
 

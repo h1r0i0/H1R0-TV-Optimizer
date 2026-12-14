@@ -144,7 +144,7 @@
             <WrapPanel>
               <Button Content="Обновить журнал" Command="{Binding RefreshRecovery}"/>
               <Button Content="Восстановить выбранное" Command="{Binding RestoreChange}"/>
-              <Button Content="Восстановить последнее" Command="{Binding RestoreLatest}"/>
+              <Button Content="Откатить последнюю оптимизацию" Command="{Binding RestoreLatest}"/>
               <Button Content="Экспорт JSON" Command="{Binding ExportRecovery}"/>
               <Button Content="Импорт JSON" Command="{Binding ImportRecovery}"/>
             </WrapPanel>

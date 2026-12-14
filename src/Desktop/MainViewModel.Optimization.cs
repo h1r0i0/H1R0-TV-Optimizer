@@ -139,11 +139,23 @@ public sealed partial class MainViewModel
         {
             var target = SelectedDevice!.Id;
             var identity = await new AndroidPackageDevice(adb!).IdentifyAsync(target, token);
-            var entry = journal.List().FirstOrDefault(x => x.Identity == identity && x.Status != "restored")
-                ?? throw new InvalidOperationException("Для этого телевизора и прошивки нет активных записей восстановления.");
+            var entries = journal.LatestOptimization(identity);
+            if (entries.Count == 0)
+                throw new InvalidOperationException("Для этого телевизора и прошивки нет активных записей восстановления.");
             if (SelectedDevice?.Id != target) throw new InvalidOperationException("Выбор телевизора изменился.");
-            if (ConfirmRecovery(entry)) await RestoreAsync(target, entry, token);
-            else Status = "Восстановление отменено.";
+            var response = MessageBox.Show($"Восстановить в указанном порядке на {identity.Manufacturer} {identity.Model}, " +
+                $"пользователь Android {identity.UserId}?\n\n" + string.Join("\n", entries.Select(entry => entry.Package.Name)),
+                "Откат последней оптимизации", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (response != MessageBoxResult.Yes) { Status = "Восстановление отменено."; return; }
+            ClearPlan();
+            SetReport(null);
+            try
+            {
+                var service = new OptimizationService(new AndroidPackageDevice(adb!), journal);
+                await service.RestoreLatestAsync(target, identity, entries.Select(entry => entry.Id).ToArray(), token);
+                Status = $"Восстановлено исходных состояний: {entries.Count}.";
+            }
+            finally { LoadRecovery(); }
         }), _ => ReadyForChange);
 
         ExportRecovery = new ActionCommand(_ => RunAsync(async token =>
