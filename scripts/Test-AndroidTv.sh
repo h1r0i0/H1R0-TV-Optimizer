@@ -26,8 +26,15 @@ fi
 adb="$sdk/platform-tools/adb"
 "$adb" start-server
 log=${RUNNER_TEMP:-/tmp}/h1r0-android-tv.log
+kernel_args=()
+if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
+    image_dir="$sdk/${image//;/\/}"
+    if [[ ! -f "$image_dir/kernel-ranchu" && ! -f "$image_dir/kernel-ranchu-64" && -f "$image_dir/kernel-qemu" ]]; then
+        kernel_args=(-kernel "$image_dir/kernel-qemu")
+    fi
+fi
 "$sdk/emulator/emulator" -avd "$name" -port 5554 -no-window -gpu swiftshader_indirect \
-    -no-snapshot -noaudio -no-boot-anim -no-metrics > "$log" 2>&1 &
+    -no-snapshot -noaudio -no-boot-anim -no-metrics "${kernel_args[@]}" > "$log" 2>&1 &
 emulator_pid=$!
 
 cleanup() {
