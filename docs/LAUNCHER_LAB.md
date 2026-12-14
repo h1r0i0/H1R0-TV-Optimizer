@@ -153,3 +153,11 @@ The cross-module guard is intentionally conservative. The test-only HOME
 folder may differ; production modules share the existing recovery.db/home
 layout. Durable clone identity, legacy migration and reboot persistence
 remain unverified. No changes to main or stable release.
+
+## CI at 55eea7c
+
+Windows passed 44/44 and package checks. Android passed discovery, profile review,
+package restoration and two D-pad checks, then failed to make the second
+preview the resumed activity. The previous am start -W timeout has changed
+into an explicit foreground failure; it is not a successful HOME fix.
+https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49292751008

@@ -64,6 +64,22 @@ internal static class FirmwareProfileTests
             var bundled = await FirmwareProfiles.LoadBundledAsync(default);
             Check(bundled.Match(new("TCL", "43P735", "arbitrary", "test", 0), null) is null);
         }),
+        ("Expanded community observations remain model-specific and cannot authorize optimization", async () =>
+        {
+            Check(FirmwareObservations.ForModel("Sony", "KD-65XH9296").Single().Package == "com.youview.poa");
+            Check(FirmwareObservations.ForModel("Sony", "KD-55XH9096").All(x => x.Package != "com.youview.poa"));
+            Check(FirmwareObservations.ForModel("Xiaomi", "MiTV4I").Any(x => x.Package == "com.droidlogic.tvinput"));
+            Check(FirmwareObservations.ForModel("TCL", "32S6200").Any(x => x.Package == "com.tcl.guard"));
+            Check(FirmwareObservations.ForModel("TCL", "Smart_TV").Count == 0);
+            var catalog = await FirmwareProfiles.LoadBundledAsync(default);
+            foreach (var item in new[] { ("Sony", "KD-55XH9096"), ("Sony", "KD-65XH9296"),
+                ("Sony", "XBR-65X900H"), ("Xiaomi", "MiTV4I"), ("TCL", "32S6200") })
+            {
+                var notes = FirmwareObservations.ForModel(item.Item1, item.Item2);
+                Check(notes.Count > 0 && notes.All(x => Uri.TryCreate(x.Source, UriKind.Absolute, out var uri) && uri.Scheme == "https"));
+                Check(catalog.Match(new(item.Item1, item.Item2, "unverified/build", "test", 0), null) is null);
+            }
+        }),
         ("Safe and extended plans preserve required packages and reject missing dependencies", () =>
         {
             var profile = Parse(Sample).Match(new("H1R0", "Test TV", "test/build:1", "fixture", 0), "r2")!;
