@@ -19,14 +19,17 @@ permissions:
   contents: read
 jobs:
   emulator:
+    name: ${{ matrix.mode }} · ${{ matrix.image }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        mode: ${{ fromJSON((inputs.probe || inputs.legacy || inputs.android36x86) && '["probe"]' || '["standard","home-persistence-lab"]') }}
         image: ${{ fromJSON(inputs.android36x86 && '["android-36;android-tv;x86"]' || inputs.legacy && '["android-26;android-tv;x86","android-27;android-tv;x86","android-33;android-tv;x86"]' || inputs.probe && '["android-30;android-tv;x86","android-34;android-tv;x86","android-36;google-tv;x86_64"]' || '["android-36;android-tv;x86_64"]') }}
     env:
       H1R0_TV_IMAGE: ${{ matrix.image }}
+      H1R0_HOME_LAB: ${{ matrix.mode == 'home-persistence-lab' && 'true' || 'false' }}
       H1R0_HOME_PROBE: ${{ (inputs.probe || inputs.legacy || inputs.android36x86) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v6

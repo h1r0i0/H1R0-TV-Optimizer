@@ -1,7 +1,9 @@
 using H1R0.TV;
 
-if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
+if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode])
 {
+    Check(mode is "standard" or "lab");
+    Check(HomeSwitcher.IsolationLabEnabled == (mode == "lab"));
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(10));
     var token = deadline.Token;
     var transport = new AdbProcess(adbPath);
@@ -63,6 +65,39 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
         }
         var initialState = await StockState();
         Check(initialState is 0 or 1);
+        if (mode == "standard")
+        {
+            // This exact image prefers the stock HOME. A production build
+            // must refuse isolation before writing a recovery record.
+            var roleBefore = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "role"], token);
+            Check(roleBefore.Success && HomeSwitcher.ParseHomeRole(roleBefore.Output, trial.Identity.UserId) == trial.OriginalRole);
+            bool refused = false;
+            try { await home.ActivateAsync(trial, token); }
+            catch (InvalidOperationException ex) when (ex.Message ==
+                "Экспериментальная изоляция HOME доступна только в лабораторной сборке тестов.")
+            { refused = true; }
+            Check(refused);
+            Check(await StockState() == initialState);
+            var roleAfter = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "role"], token);
+            Check(roleAfter.Success && HomeSwitcher.ParseHomeRole(roleAfter.Output, trial.Identity.UserId) == trial.OriginalRole);
+            var resolverAfter = await transport.RunAsync(["-s", serial, "shell", "cmd", "package", "resolve-activity",
+                "--brief", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], token);
+            Check(resolverAfter.Success && resolverAfter.Output == nativeHomeBefore.Output);
+            Check(!Directory.Exists(Path.Combine(folder, "homes")) ||
+                !Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Any());
+            Check((await transport.RunAsync(["-s", serial, "shell", "input", "keyevent", "KEYCODE_HOME"], token)).Success);
+            bool stockVisible = false;
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                var foreground = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "activity", "activities"], token);
+                if (foreground.Success && HomeSwitcher.ForegroundMatches(foreground.Output, trial.Identity.UserId, trial.Original))
+                { stockVisible = true; break; }
+                await Task.Delay(750, token);
+            }
+            Check(stockVisible);
+            Console.WriteLine("PASS standard Android TV build: stock priority refusal, untouched role/package, native HOME key, no recovery record");
+            return 0;
+        }
         await home.ActivateAsync(trial, token);
         Check(await StockState() == 3);
         await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);

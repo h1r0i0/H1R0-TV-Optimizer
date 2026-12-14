@@ -181,3 +181,16 @@ require an emulator-only HOME mutation profile. First-generation Mi Box S
 can use this path only after authorized installation and actual device checks.
 Integration test checks unchanged HOME and no new recovery journal. No
 physical device test performed; no release approval.
+
+## Separate standard and experimental Android TV CI
+
+Default pushes now run two independent jobs with a fresh AVD each.
+The standard job compiles without H1R0HomeLab, checks real discovery,
+package rollback, ordinary app launch and D-pad, then asserts the exact
+stock-priority refusal, unchanged role/package/resolver, no journal and
+actual native HOME key. The lab job compiles explicitly with the flag and
+retains the complete earlier activation/reboot/recovery test. No skip,
+continue-on-error or persistence assertion weakening. A lab failure remains
+visible and blocks a claim of persistent HOME support. Probe dispatches
+continue to run only the selected image probes. Standard results do not
+certify the lab or physical hardware.
