@@ -1,0 +1,80 @@
+using H1R0.TV;
+
+internal static class DnsFilteringTests
+{
+    public static IEnumerable<(string Name, Func<Task> Run)> Cases =>
+    [
+        ("DNS rollback preserves absent settings after a verified change", () => WithJournal(async (path, journal) =>
+        {
+            var tv = new FakeDns(new(null, null));
+            var service = new DnsFiltering(tv, journal, Path.GetDirectoryName(path)!);
+            await service.ApplyAsync(await service.PrepareAsync("tv", default), default);
+            Check(tv.Settings == new DnsSettings("hostname", DnsFiltering.FilterHost));
+            await new DnsFiltering(tv, new RecoveryJournal(path), Path.GetDirectoryName(path)!).RestoreAsync("tv", default);
+            Check(tv.Settings == new DnsSettings(null, null));
+        })),
+        ("DNS recovery resumes after an interrupted write and refuses unrelated changes", () => WithJournal(async (path, journal) =>
+        {
+            var original = new DnsSettings("hostname", "prior.example.net");
+            var tv = new FakeDns(original) { FailAfterWrite = true };
+            var service = new DnsFiltering(tv, journal, Path.GetDirectoryName(path)!);
+            var plan = await service.PrepareAsync("tv", default);
+            await Rejected(() => service.ApplyAsync(plan, default));
+            Check(tv.Settings.Host == DnsFiltering.FilterHost);
+            tv.Offline = false;
+            tv.Settings = new("hostname", "other.example.net");
+            var reopened = new DnsFiltering(tv, new RecoveryJournal(path), Path.GetDirectoryName(path)!);
+            await Rejected(() => reopened.RestoreAsync("tv", default));
+            Check(tv.Settings.Host == "other.example.net");
+            tv.Settings = plan.Proposed;
+            await reopened.RestoreAsync("tv", default);
+            Check(tv.Settings == original);
+        }))
+    ];
+
+    private static async Task WithJournal(Func<string, RecoveryJournal, Task> test)
+    {
+        var folder = Directory.CreateTempSubdirectory("h1r0-dns-");
+        var path = Path.Combine(folder.FullName, "recovery.db");
+        try { await test(path, new(path)); }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    private static async Task Rejected(Func<Task> operation)
+    {
+        try { await operation(); }
+        catch (InvalidOperationException) { return; }
+        throw new Exception("Expected a rejected DNS operation");
+    }
+
+    private static void Check(bool condition)
+    {
+        if (!condition) throw new Exception("Unexpected DNS result");
+    }
+
+    private sealed class FakeDns(DnsSettings original) : IDnsDevice
+    {
+        public DnsSettings Settings { get; set; } = original;
+        public bool FailAfterWrite { get; set; }
+        public bool Offline { get; set; }
+
+        public Task<TvIdentity> IdentifyLabAsync(string id, CancellationToken token) => Offline
+            ? throw new InvalidOperationException("ADB unavailable")
+            : Task.FromResult(new TvIdentity("Test", "TV", "test/fingerprint", "test-serial", 0));
+        public Task<DnsSettings> ReadAsync(string id, CancellationToken token) => Task.FromResult(Settings);
+        public Task<bool> IsOnlineAsync(string id, string? privateDnsHost, CancellationToken token) =>
+            Task.FromResult(!Offline && (privateDnsHost is null || Settings.Mode == "hostname" && Settings.Host == privateDnsHost));
+
+        public Task WriteAsync(string id, bool host, string? value, CancellationToken token)
+        {
+            Settings = host ? Settings with { Host = value } : Settings with { Mode = value };
+            if (FailAfterWrite)
+            {
+                FailAfterWrite = false;
+                Offline = true;
+                throw new TimeoutException();
+            }
+            return Task.CompletedTask;
+        }
+    }
+}

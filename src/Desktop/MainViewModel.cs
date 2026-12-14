@@ -74,6 +74,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 ClearLauncherPreview();
                 ClearPerformance();
                 NetworkSections = [];
+                ClearDnsPlan();
                 FirmwareReview = "Выберите ТВ и источник профилей.";
                 OtaReport = "Выберите локальный ZIP Android OTA.";
             }

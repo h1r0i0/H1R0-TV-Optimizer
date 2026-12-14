@@ -42,6 +42,11 @@ public sealed class RecoveryJournal(string databasePath)
                     run_id TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS optimization_steps_run ON optimization_steps(run_id);
+                CREATE TABLE IF NOT EXISTS dns_recovery (
+                    serial TEXT PRIMARY KEY,
+                    snapshot TEXT NOT NULL,
+                    pending INTEGER NOT NULL CHECK(pending IN (0, 1))
+                );
                 """;
             command.ExecuteNonQuery();
             return connection;
@@ -65,6 +70,33 @@ public sealed class RecoveryJournal(string databasePath)
             new(reader.GetString(2), reader.GetString(3), (EnabledState)reader.GetInt32(4)),
             reader.GetString(5), DateTimeOffset.Parse(reader.GetString(6), System.Globalization.CultureInfo.InvariantCulture)));
         return entries;
+    }
+
+    internal (DnsPlan Plan, bool Pending)? ReadDns(string serial)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT snapshot, pending FROM dns_recovery WHERE serial = $serial";
+        command.Parameters.AddWithValue("$serial", serial);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var plan = JsonSerializer.Deserialize<DnsPlan>(reader.GetString(0))
+            ?? throw new InvalidDataException("Запись восстановления DNS повреждена.");
+        return (plan, reader.GetBoolean(1));
+    }
+
+    internal void UpdateDns(DnsPlan plan, bool? pending, bool add = false)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = add ? "INSERT INTO dns_recovery(serial,snapshot,pending) VALUES ($serial,$snapshot,1)" :
+            pending is null ? "DELETE FROM dns_recovery WHERE serial=$serial" :
+            "UPDATE dns_recovery SET pending=$pending WHERE serial=$serial";
+        command.Parameters.AddWithValue("$serial", plan.Identity.Serial);
+        if (add) command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(plan));
+        if (!add && pending.HasValue) command.Parameters.AddWithValue("$pending", pending.Value ? 1 : 0);
+        if (command.ExecuteNonQuery() != 1)
+            throw new InvalidOperationException("Запись восстановления DNS изменилась.");
     }
 
     public IReadOnlyList<RecoveryEntry> LatestOptimization(TvIdentity identity)
@@ -266,6 +298,8 @@ public sealed class OptimizationService(IPackageDevice device, RecoveryJournal j
         if (current != plan) throw new InvalidOperationException("Устройство или пакет изменились. Сформируйте план заново.");
         if (journal.List().Any(x => x.Identity == current.Identity && x.Status == "pending"))
             throw new InvalidOperationException("Сначала завершите восстановление неподтверждённой операции на этом ТВ.");
+        if (journal.ReadDns(current.Identity.Serial) is { Pending: true })
+            throw new InvalidOperationException("Сначала восстановите незавершённое изменение DNS.");
         await CheckIdentity(plan.DeviceId, plan.Identity, token);
         token.ThrowIfCancellationRequested();
         var id = journal.Add(plan.Identity, plan.Package, optimization);
