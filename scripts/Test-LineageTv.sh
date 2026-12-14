@@ -18,8 +18,16 @@ download "$iso"
 printf '%s  %s\n' "$hash" "$iso" | sha256sum --check --strict
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf socat
+firmware=$(find /usr/share/OVMF -maxdepth 1 -name OVMF_CODE_4M.fd -print -quit)
+if [[ ! -r "$firmware" ]]; then
+    ls -l /usr/share/OVMF >&2
+    exit 1
+fi
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/vars.fd"
 sudo qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
-    -bios /usr/share/OVMF/OVMF_CODE_4M.fd -cdrom "$iso" -boot d -display none -vga std \
+    -drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware" \
+    -drive "if=pflash,format=raw,unit=1,file=$work/vars.fd" \
+    -cdrom "$iso" -boot d -display none -vga std \
     -nic user,restrict=on,model=e1000,hostfwd=tcp:127.0.0.1:15555-:5555 \
     -monitor "unix:$work/monitor,server=on,wait=off" -serial "file:$work/serial.log" &
 vm=$!
