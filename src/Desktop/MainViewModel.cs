@@ -24,6 +24,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private Discovery? selectedService;
     private Report? report;
     private IReadOnlyList<DiagnosticSection> capabilitySections = [];
+    private AndroidCapabilitySnapshot? capabilitySnapshot;
+    private string? capabilityTarget;
+    private DateTimeOffset nextCapabilityCheck;
     private string search = "";
     private string status = "Выберите официальные Android Platform Tools.";
     private string adbPath = "Путь к ADB не указан.";
@@ -69,7 +72,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (updatingDevices) return;
             var previous = selectedDevice;
             if (!Set(ref selectedDevice, value)) return;
-            SetCapabilities([]);
+            if (value is not null && value.Id != capabilityTarget) capabilityTarget = null;
+            ClearCapabilities();
+            nextCapabilityCheck = DateTimeOffset.MinValue;
             if (previous?.Id != value?.Id || value?.Ready != true)
             {
                 SetReport(null);
@@ -154,11 +159,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         DiagnoseCapabilities = new ActionCommand(_ => RunAsync(async token =>
         {
             var device = SelectedDevice!;
-            SetCapabilities([]);
-            var snapshot = await new AndroidCapabilities(adb!).CollectAsync(device, token);
-            if (SelectedDevice != device) return;
-            SetCapabilities(DescribeCapabilities(snapshot));
-            Status = "Проверка возможностей завершена. Отчёт отражает состояние на момент замера.";
+            capabilityTarget = device.Id;
+            await RefreshCapabilitiesAsync(token, force: true);
         }), _ => CanUseAdb && SelectedDevice?.Ready == true);
         Cancel = new ActionCommand(_ => { active?.Cancel(); return Task.CompletedTask; }, _ => active is not null);
 
@@ -209,6 +211,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         adb = new AdbClient(new AdbProcess(path));
         reconnectTarget = null;
+        capabilityTarget = null;
         reconnectAttempts = 0;
         reconnectTarget = null;
         AdbPath = path;
@@ -241,6 +244,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private async Task PollAsync(CancellationToken token)
     {
         await RefreshAsync(token, false);
+        await RefreshCapabilitiesAsync(token);
         if (reconnectTarget is not { } target) return;
         var state = Devices.FirstOrDefault(x => x.Id == target.Id);
         if (state?.Ready == true) { reconnectAttempts = 0; return; }
@@ -309,6 +313,46 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         capabilitySections = value;
         Notify(nameof(Sections));
+    }
+
+    private void ClearCapabilities()
+    {
+        capabilitySnapshot = null;
+        SetCapabilities([]);
+    }
+
+    private async Task RefreshCapabilitiesAsync(CancellationToken token, bool force = false)
+    {
+        if (SelectedDevice is not { Ready: true } device || device.Id != capabilityTarget ||
+            (!force && DateTimeOffset.Now < nextCapabilityCheck)) return;
+        nextCapabilityCheck = DateTimeOffset.Now.AddSeconds(30);
+        var service = new AndroidCapabilities(adb!);
+        try
+        {
+            if (!force && capabilitySnapshot is { } current &&
+                await service.IsFirmwareCurrentAsync(device, current, token)) return;
+            ClearCapabilities();
+            var snapshot = await service.CollectAsync(device, token);
+            if (SelectedDevice != device) return;
+            capabilitySnapshot = snapshot;
+            SetCapabilities(DescribeCapabilities(snapshot));
+            if (force) Status = "Проверка возможностей завершена.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException)
+        {
+            ClearCapabilities();
+            if (force) Status = ex.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            ClearCapabilities();
+            if (token.IsCancellationRequested) throw;
+            if (force) Status = "Проверка возможностей превысила допустимое время.";
+        }
+        finally
+        {
+            nextCapabilityCheck = DateTimeOffset.Now.AddSeconds(30);
+        }
     }
 
     private static DiagnosticSection[] DescribeCapabilities(AndroidCapabilitySnapshot snapshot)

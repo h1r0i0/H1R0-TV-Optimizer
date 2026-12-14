@@ -10,13 +10,14 @@ internal static class AndroidCapabilityTests
         ("Capability scan rejects transport replacement with identical firmware", () => Scan(true, replaced: true)),
         ("Capability scan rejects restart when ADB reuses a transport ID", () => Scan(true, restarted: true)),
         ("Capability scan checks the Android instance when hardware reports a placeholder serial", () => Scan(false, instanceChanged: true)),
+        ("Firmware freshness check detects a later change without reusing snapshot evidence", () => Scan(true, freshness: true)),
         ("Capability scan falls back on legacy output and leaves denied features unknown", () => Scan(false, legacy: true)),
         ("Capability scan refuses unauthorized and ambiguous transports", RefusesTransport),
         ("Capability parsers reject ambiguous HOME and misleading help output", Parsers)
     ];
 
     private static async Task Scan(bool modern, bool changed = false, bool replaced = false, bool legacy = false,
-        bool restarted = false, bool instanceChanged = false)
+        bool restarted = false, bool instanceChanged = false, bool freshness = false)
     {
         var fake = new FakeAdb();
         fake.Add(["devices", "-l"], "tv device transport_id:7");
@@ -98,6 +99,15 @@ internal static class AndroidCapabilityTests
             instanceChanged ? "abcdef0123456789" : "01234567a1b2c3d4");
         fake.Add(["devices", "-l"], replaced ? "tv device transport_id:8" : "tv device transport_id:7");
         fake.Add(["-t", replaced ? "8" : "7", "get-state"], "device");
+        if (freshness)
+        {
+            foreach (var build in new[] { fp, "new/fingerprint" })
+            {
+                fake.Add(["devices", "-l"], "tv device transport_id:7");
+                fake.Add(["-t", "7", "get-state"], "device");
+                Read(["getprop", "ro.build.fingerprint"], build);
+            }
+        }
         var service = new AndroidCapabilities(new AdbClient(fake));
         if (changed || replaced || restarted || instanceChanged)
         {
@@ -117,6 +127,12 @@ internal static class AndroidCapabilityTests
         Check(snapshot.EvidenceFor("package-inventory") == (legacy ? CapabilityEvidence.Unknown : CapabilityEvidence.ObservedRead));
         Check(snapshot.EvidenceFor("cpu") == (legacy ? CapabilityEvidence.Unknown : CapabilityEvidence.ObservedRead));
         Check(snapshot.Routes.Single(x => x.Feature == "processes").Method == (legacy ? "ps" : "ps -A"));
+        if (freshness)
+        {
+            Check(!await service.IsFirmwareCurrentAsync(new("another-tv", "device", null), snapshot, default));
+            Check(await service.IsFirmwareCurrentAsync(new("tv", "device", null), snapshot, default));
+            Check(!await service.IsFirmwareCurrentAsync(new("tv", "device", null), snapshot, default));
+        }
         fake.Verify();
     }
 

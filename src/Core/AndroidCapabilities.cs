@@ -20,6 +20,8 @@ public sealed record AndroidCapabilitySnapshot(string? Manufacturer, string? Mod
     public string? HardwareRevision { get; init; }
     public bool InstanceMarkerObserved { get; init; }
     public IReadOnlyList<AndroidReadRoute> Routes { get; init; } = [];
+    internal string? TransportId { get; init; }
+    internal string? SelectedId { get; init; }
     public CapabilityEvidence EvidenceFor(string name) =>
         Capabilities.FirstOrDefault(x => x.Name == name)?.Evidence ?? CapabilityEvidence.Unknown;
 }
@@ -30,6 +32,19 @@ public sealed class AndroidCapabilities(AdbClient adb)
 {
     private sealed record ProductIdentity(string? Manufacturer, string? Model, string? Fingerprint,
         string? Serial, string? Device, string? Name, string? Revision);
+
+    // Checks whether a displayed snapshot still belongs to the observed
+    // transport and build. Consumers needing fresh evidence collect again.
+    public async Task<bool> IsFirmwareCurrentAsync(Device selected, AndroidCapabilitySnapshot snapshot, CancellationToken token)
+    {
+        if (!selected.Ready || selected.Id != snapshot.SelectedId || snapshot.TransportId is null || snapshot.Fingerprint is null)
+            return false;
+        var (pinned, transportId) = await adb.PinAsync(selected.Id, token);
+        if (transportId != snapshot.TransportId || (selected.TransportId is not null && transportId != selected.TransportId))
+            return false;
+        var result = await pinned.ReadAsync(selected.Id, token, "getprop", "ro.build.fingerprint");
+        return result.Success && result.Output.Trim() == snapshot.Fingerprint;
+    }
 
     public async Task<AndroidCapabilitySnapshot> CollectAsync(Device selected, CancellationToken token)
     {
@@ -190,7 +205,7 @@ public sealed class AndroidCapabilities(AdbClient adb)
         {
             AndroidVersion = androidVersion, BuildDisplay = buildDisplay, ProductDevice = product.Device,
             ProductName = product.Name, HardwareRevision = product.Revision, InstanceMarkerObserved = instanceMarkerObserved,
-            Routes = routes.AsReadOnly()
+            Routes = routes.AsReadOnly(), TransportId = transportId, SelectedId = selected.Id
         };
     }
 

@@ -38,7 +38,8 @@ if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
         echo "577516819c8b5fae680f049d39014ff1ba4af870b687cab10595783e6f22d33e  $tools_root/tools.zip" | sha256sum --check
         unzip -q "$tools_root/tools.zip" -d "$tools_root"
         emulator="$tools_root/tools/emulator"
-        emulator_args=(-engine classic -gpu off -kernel "$image_dir/kernel-qemu")
+        # Classic software display rejects the full 1080p TV skin without GPU emulation.
+        emulator_args=(-engine classic -gpu off -skin 720x480 -kernel "$image_dir/kernel-qemu")
     fi
 fi
 "$emulator" -avd "$name" -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim \
