@@ -33,7 +33,7 @@ public sealed class AdbProcess : IAdbTransport
     public async Task<AdbResult> RunAsync(string[] arguments, CancellationToken token, string? input = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var seconds = arguments is ["-s", _, "install", ..] ? 180 : 15;
+        var seconds = arguments is ["-s" or "-t", _, "install", ..] ? 180 : 15;
         deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
         token.ThrowIfCancellationRequested();
         var info = new ProcessStartInfo(executable)
@@ -115,6 +115,36 @@ public sealed class AdbClient(IAdbTransport transport)
             .Select(parts => new Device(parts[0], parts[1],
                 parts.FirstOrDefault(x => x.StartsWith("model:", StringComparison.Ordinal))?[6..].Replace('_', ' ')))
             .ToArray();
+    }
+
+    // Scope a transaction to the current authorized ADB transport.
+    public async Task<(AdbClient Client, string TransportId)> PinAsync(string id, CancellationToken token)
+    {
+        if (!Serial.IsMatch(id)) throw new ArgumentException("Недопустимый идентификатор устройства.");
+        var result = await transport.RunAsync(["devices", "-l"], token);
+        EnsureSuccess(result, "Не удалось закрепить транспорт ADB.");
+        var rows = Lines(result.Output).Select(Fields).Where(x => x.Length >= 2 && x[0] == id).ToArray();
+        if (rows.Length != 1 || rows[0][1] != "device")
+            throw new InvalidOperationException("Транспорт ADB недоступен или неоднозначен.");
+        var ids = rows[0].Where(x => x.StartsWith("transport_id:", StringComparison.Ordinal)).ToArray();
+        if (ids.Length != 1 || !ulong.TryParse(ids[0]["transport_id:".Length..], NumberStyles.None,
+            CultureInfo.InvariantCulture, out var number) || number == 0)
+            throw new InvalidOperationException("ADB не подтвердил transport_id.");
+        var transportId = number.ToString(CultureInfo.InvariantCulture);
+        var pinned = new AdbClient(new PinnedTransport(transport, id, transportId));
+        if (!await pinned.IsReadyAsync(id, token))
+            throw new InvalidOperationException("Закреплённый транспорт ADB потерян.");
+        return (pinned, transportId);
+    }
+
+    private sealed class PinnedTransport(IAdbTransport underlying, string serial, string transportId) : IAdbTransport
+    {
+        public Task<AdbResult> RunAsync(string[] arguments, CancellationToken token, string? input = null)
+        {
+            if (arguments is not ["-s", var requested, ..] || requested != serial)
+                throw new InvalidOperationException("Команда выходит за границы закреплённого транспорта ADB.");
+            return underlying.RunAsync(["-t", transportId, .. arguments.Skip(2)], token, input);
+        }
     }
 
     public async Task<IReadOnlyList<Discovery>> DiscoverAsync(CancellationToken token)

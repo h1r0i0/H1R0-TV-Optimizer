@@ -90,3 +90,18 @@ covers distinct users, empty and ambiguous role output. New CI is pending.
 This is not complete role-state restoration for all firmware: fallback
 policy, transport identity and cross-module pending-state safety remain
 review items. No physical-device isolation or release approval.
+
+## ADB transport and reboot follow-up
+
+HOME transactions bind an authorized transport_id, use -t without serial
+fallback, and reject stale previews. Fake-ADB tests cover disconnect and
+ambiguous IDs. Server restarts and clone identity are still open.
+The previous unlocked reboot CI confirmed stock state=0, not 3; the
+independent rollback succeeded. Persistence is NOT confirmed. Do not
+re-disable stock on boot merely to pass. See:
+https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49280257336
+Windows isolation-gate CI passed 31/31:
+https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49280688849
+Codex network test additions in main are independent of the HOME test
+insertion. The branch remains separate and does not overwrite main.
+Legacy laboratory journal recovery and cross-module pending guards remain open.

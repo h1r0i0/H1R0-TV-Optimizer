@@ -167,6 +167,32 @@ var cases = new (string Name, Func<Task> Run)[]
         Check(!HomeSwitcher.IsolationLabEnabled);
         return Task.CompletedTask;
     }),
+    ("Pinned ADB transport never falls back to serial after disconnect", async () =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["devices", "-l"], "tvA device transport_id:7\ntvB device transport_id:8");
+        fake.Add(["-t", "7", "get-state"], "device");
+        fake.Add(["-t", "7", "shell", "getprop", "ro.boot.hardware.revision"], "rev1");
+        fake.Add(["-t", "7", "shell", "getprop", "ro.boot.hardware.revision"], "", 1);
+        var (bound, transportId) = await new AdbClient(fake).PinAsync("tvA", default);
+        Check(transportId == "7");
+        Check(await bound.HardwareRevisionAsync("tvA", default) == "rev1");
+        await Throws<InvalidOperationException>(() => bound.HardwareRevisionAsync("tvB", default));
+        Check(await bound.HardwareRevisionAsync("tvA", default) is null);
+        fake.Verify();
+    }),
+    ("ADB pin rejects duplicate and missing transport identities", async () =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["devices", "-l"], "tvA device transport_id:7\ntvA device transport_id:8");
+        fake.Add(["devices", "-l"], "tvA device model:TV");
+        fake.Add(["devices", "-l"], "tvA device transport_id:7 transport_id:8");
+        fake.Add(["devices", "-l"], "tvA unauthorized transport_id:7");
+        var adb = new AdbClient(fake);
+        for (int i = 0; i < 4; i++)
+            await Throws<InvalidOperationException>(() => adb.PinAsync("tvA", default));
+        fake.Verify();
+    }),
     ("HOME role parser distinguishes explicit holder, empty role and ambiguous dumps", () =>
     {
         const string role = """

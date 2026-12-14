@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace H1R0.TV;
 
 public sealed record HomePreview(string DeviceId, TvIdentity Identity, string Original, string ApkSha256,
-    int? StockState = null, bool Pending = false, string? OriginalRole = null);
+    int? StockState = null, bool Pending = false, string? OriginalRole = null, string? PreviewTransportId = null);
 
 public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal, string recoveryFolder)
 {
@@ -26,6 +26,12 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     public async Task InstallAsync(string id, string path, CancellationToken token)
     {
         using var gate = journal.Lock();
+        var (pinned, _) = await adb.PinAsync(id, token);
+        await new HomeSwitcher(pinned, journal, recoveryFolder).InstallCore(id, path, token);
+    }
+
+    private async Task InstallCore(string id, string path, CancellationToken token)
+    {
         if (!Path.IsPathFullyQualified(path) || !Path.GetExtension(path).Equals(".apk", StringComparison.OrdinalIgnoreCase) ||
             !File.Exists(path) || new FileInfo(path).Length is <= 0 or > 512L * 1024 * 1024)
             throw new ArgumentException("Выберите локальный APK размером до 512 МиБ.");
@@ -42,6 +48,12 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     public async Task<HomePreview> PreviewAsync(string id, string apkPath, CancellationToken token)
     {
         using var gate = journal.Lock();
+        var (pinned, transportId) = await adb.PinAsync(id, token);
+        return await new HomeSwitcher(pinned, journal, recoveryFolder).PreviewCore(id, apkPath, transportId, token);
+    }
+
+    private async Task<HomePreview> PreviewCore(string id, string apkPath, string transportId, CancellationToken token)
+    {
         var identity = await EligibleIdentity(id, token);
         var savedPath = RecoveryPath(identity);
         if (File.Exists(savedPath))
@@ -66,12 +78,20 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         // Preview as an ordinary TV app. A HOME-category launch before selecting
         // the default HOME may be replaced by Android with the current stock home.
         await StartAndCheck(id, identity.UserId, LauncherComponent, token, preview: true);
-        return new(id, identity, original, hash, OriginalRole: originalRole);
+        return new(id, identity, original, hash, OriginalRole: originalRole, PreviewTransportId: transportId);
     }
 
     public async Task ActivateAsync(HomePreview preview, CancellationToken token)
     {
         using var gate = journal.Lock();
+        var (pinned, transportId) = await adb.PinAsync(preview.DeviceId, token);
+        if (preview.PreviewTransportId != transportId)
+            throw new InvalidOperationException("Транспорт изменился после пробного запуска. Повторите проверку.");
+        await new HomeSwitcher(pinned, journal, recoveryFolder).ActivateCore(preview, token);
+    }
+
+    private async Task ActivateCore(HomePreview preview, CancellationToken token)
+    {
         var identity = await EligibleIdentity(preview.DeviceId, token);
         if (identity != preview.Identity || await CurrentHome(preview.DeviceId, identity.UserId, token) != preview.Original)
             throw new InvalidOperationException("Телевизор, пользователь или штатный HOME изменился. Повторите пробный запуск.");
@@ -138,6 +158,12 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     public async Task RestoreAsync(string id, CancellationToken token)
     {
         using var gate = journal.Lock();
+        var (pinned, _) = await adb.PinAsync(id, token);
+        await new HomeSwitcher(pinned, journal, recoveryFolder).RestoreSavedCore(id, token);
+    }
+
+    private async Task RestoreSavedCore(string id, CancellationToken token)
+    {
         var identity = await EligibleIdentity(id, token);
         var path = RecoveryPath(identity);
         if (!File.Exists(path)) throw new InvalidOperationException("Для этого устройства и пользователя нет сохранённой смены HOME.");
@@ -151,6 +177,12 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     public async Task<bool> RecoverPendingAsync(string id, CancellationToken token)
     {
         using var gate = journal.Lock();
+        var (pinned, _) = await adb.PinAsync(id, token);
+        return await new HomeSwitcher(pinned, journal, recoveryFolder).RecoverPendingCore(id, token);
+    }
+
+    private async Task<bool> RecoverPendingCore(string id, CancellationToken token)
+    {
         var identity = await EligibleIdentity(id, token);
         var path = RecoveryPath(identity);
         if (!File.Exists(path)) return false;
