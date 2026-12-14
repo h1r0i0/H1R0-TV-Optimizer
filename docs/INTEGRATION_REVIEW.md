@@ -28,3 +28,12 @@ Reviewed exact main revision after it became visible. Positive: read-only routes
 | MERGE-01 | Integration | Codex's src/Core/Adb.cs, scripts/Test-AndroidTv.sh and tests/Tests/Program.cs diverge from ChatGPT branch. Main script still uses unguarded startup property reads and 300s boot wait; our branch has bounded read retries, explicit standard/lab modes and full persistence test. | Merge specific capability-probe entrypoint and workflow without overwriting HOME tests, startup fixes, timeout policy or new unit registration. Keep each CI job's distinct assertions. |
 
 Do not change Codex-owned files while implementation is in progress. Recheck each ID against its final SHA before making fixes in the integration branch, avoiding duplicate fixes. The earlier CAP-01 is partially addressed by serial and transport checks, not durable identity. Read-only probing on real legacy versions still depends on actual images and completed tests.
+
+## CI follow-up for d11e874
+
+- Windows: [48/48](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49402655670).
+- Official TV emulator API 26 / Android 8 and API 28 / Android 9 passed the read-only capability assertions in [matrix 49402656877](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49402656877).
+- API 31 / Android 12 failed its required capability assertion; the logged storage evidence was Unknown. This is a reproduced coverage gap, not proof of the exact root cause of CAP-04. Capture bounded raw df headers and rows on the disposable emulator, inspect actual format and add a regression; do not make a passing assertion by removing storage from required capabilities.
+- API 36 Google TV was still being tested at this review point.
+- Our transport-guard changes at c69fd56 passed [55/55 Windows tests](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49402716214). The actual Android standard/lab jobs are separate and still require verification. The physical MDZ-22-AB has not been tested.
+- Our 6873f4a limits decoded launcher wallpapers on low-memory devices. New APK tests queued; no changes to AndroidCapabilities.
