@@ -26,15 +26,23 @@ fi
 adb="$sdk/platform-tools/adb"
 "$adb" start-server
 log=${RUNNER_TEMP:-/tmp}/h1r0-android-tv.log
-kernel_args=()
+emulator="$sdk/emulator/emulator"
+emulator_args=(-gpu swiftshader_indirect -no-metrics)
 if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
     image_dir="$sdk/${image//;/\/}"
     if [[ ! -f "$image_dir/kernel-ranchu" && ! -f "$image_dir/kernel-ranchu-64" && -f "$image_dir/kernel-qemu" ]]; then
-        kernel_args=(-kernel "$image_dir/kernel-qemu")
+        # Lollipop TV ships a Goldfish kernel that requires the classic engine.
+        tools_root=$(mktemp -d)
+        curl --fail --silent --show-error --retry 2 --max-time 180 \
+            https://dl.google.com/android/repository/tools_r25.2.5-linux.zip -o "$tools_root/tools.zip"
+        echo "577516819c8b5fae680f049d39014ff1ba4af870b687cab10595783e6f22d33e  $tools_root/tools.zip" | sha256sum --check
+        unzip -q "$tools_root/tools.zip" -d "$tools_root"
+        emulator="$tools_root/tools/emulator"
+        emulator_args=(-engine classic -gpu off -kernel "$image_dir/kernel-qemu")
     fi
 fi
-"$sdk/emulator/emulator" -avd "$name" -port 5554 -no-window -gpu swiftshader_indirect \
-    -no-snapshot -noaudio -no-boot-anim -no-metrics "${kernel_args[@]}" > "$log" 2>&1 &
+"$emulator" -avd "$name" -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim \
+    "${emulator_args[@]}" > "$log" 2>&1 &
 emulator_pid=$!
 
 cleanup() {

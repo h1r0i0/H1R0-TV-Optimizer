@@ -49,3 +49,5 @@
 ### Дополнительные legacy-образы
 
 В официальном [каталоге SDK Android TV](https://dl.google.com/android/repository/sys-img/android-tv/sys-img2-3.xml) есть x86-образы API 21 и API 25. Режим `legacy` отдельного workflow прогоняет их с теми же обязательными проверками чтения. Для старого `df` добавлены точные разборы вывода Android Toolbox, включая явные размерности и проверку пути `/data`. [AOSP Android Toolbox df](https://android.googlesource.com/platform/system/core/+/android-6.0.0_r1/toolbox/df.c)
+
+После явной передачи `kernel-qemu` современный backend подтвердил вторую причину отказа: ядро образа старше минимальной поддерживаемой версии Linux 3.10. Для этой пробы добавлен официальный архив SDK Tools 25.2.5 с закреплённым SHA-256 и классическим движком. Он применяется только на временном CI-раннере к SDK-образу без Ranchu-ядра. [Отказ современного backend](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49405260384/job/152065607361) · [AOSP SDK Tools 25.2.5](https://android.googlesource.com/platform/prebuilts/fullsdk-linux/tools/+/03094569a3af235f9a154c4df4f2792b85298dcf)
