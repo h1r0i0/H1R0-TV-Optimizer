@@ -2,7 +2,7 @@
 
 ## Поиск образа для смены HOME
 
-LineageOS TV x86 21.0 от 31 марта 2026 года запущена в изолированной QEMU-ВМ после проверки SHA-256. С виртуальной USB-клавиатурой сочетание Win+F11 прошло экран поиска Bluetooth-пульта, затем мастер дошёл до выбора языка. На этом этапе авторизованной ADB-сессии не было. Смена HOME и возврат ещё не проверены. [ISO и SHA-256](https://sourceforge.net/projects/lineageos-tv-x86/files/lineage-21.0/x86_64_tv/) [Виртуальная клавиатура](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49208331078) [Мастер настройки](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49208897596)
+LineageOS TV x86 21.0 от 31 марта 2026 года запущена в изолированной QEMU-ВМ после проверки SHA-256. С виртуальной USB-клавиатурой сочетание Win+F11 прошло экран поиска Bluetooth-пульта. После выбора языка мастер остановился на странице LineageOS features. Проверенные клавиши не перевели фокус на следующий экран. Авторизованная ADB-сессия не появилась. Команды установки APK, смены и возврата HOME не выполнялись. [ISO и SHA-256](https://sourceforge.net/projects/lineageos-tv-x86/files/lineage-21.0/x86_64_tv/) [Виртуальная клавиатура](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49208331078) [Мастер настройки](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49210668534)
 
 | Среда | Результат |
 | --- | --- |

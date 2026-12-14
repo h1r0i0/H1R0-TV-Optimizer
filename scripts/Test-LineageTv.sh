@@ -79,12 +79,7 @@ for step in {1..8}; do
     monitor "screendump $work/$page"
     screen_text "$page"
     page_text=$(tesseract "$page" stdout --psm 11 2>/dev/null || true)
-    if grep -Eq '^LineageOS features$' <<< "$page_text"; then
-        # Move off the optional usage-data control before confirming the next step.
-        monitor 'sendkey right'
-        monitor 'sendkey ret'
-        sleep 4
-    elif grep -Eq 'Welcome to LineageOS|^Language$|Select your language|Date & time|^Start$' <<< "$page_text"; then
+    if grep -Eq 'Welcome to LineageOS|^Language$|Select your language|Date & time|^Start$' <<< "$page_text"; then
         monitor 'sendkey ret'
         sleep 4
     else
