@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.IO.Compression;
 using H1R0.TV;
 
 internal static class FirmwareProfileTests
@@ -75,8 +76,29 @@ internal static class FirmwareProfileTests
             Check(FirmwareProfiles.AutomaticRules(profile, AutomaticOptimizationMode.Extended, enabled).SequenceEqual([basic, extended]));
             Check(FirmwareProfiles.AutomaticRules(profile, AutomaticOptimizationMode.Extended, new HashSet<string>()).SequenceEqual([basic]));
             return Task.CompletedTask;
-        })
+        }),
+        ("OTA inspection checks local digest and exact build prerequisites", CheckOta)
     ];
+
+    private static async Task CheckOta()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using (var stream = File.Create(path))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+            using (var writer = new StreamWriter(archive.CreateEntry("META-INF/com/android/metadata").Open()))
+                writer.Write("pre-device=board1|board2\npre-build=exact/build\npre-build-incremental=42\npost-build=next/build\nota-type=AB\n");
+            var valid = await OtaInspector.InspectAsync(path, null, "board2", "exact/build", "41", default);
+            Check(valid.DeviceMatches == true && valid.BuildMatches == true && valid.IncrementalMatches == false && valid.ChecksumMatches is null);
+            Check(valid.TargetBuild == "next/build" && valid.OtaType == "AB");
+            var mismatch = await OtaInspector.InspectAsync(path, new string('0', 64), "board2", "exact/build", "42", default);
+            Check(mismatch.ChecksumMatches == false && mismatch.BuildMatches is null);
+            var checkedFile = await OtaInspector.InspectAsync(path, valid.Sha256, "board", "other/build", null, default);
+            Check(checkedFile.ChecksumMatches == true && checkedFile.DeviceMatches == false && checkedFile.BuildMatches == false);
+        }
+        finally { File.Delete(path); }
+    }
 
     private static FirmwareProfiles Parse(string text) => FirmwareProfiles.Parse(Encoding.UTF8.GetBytes(text));
 
