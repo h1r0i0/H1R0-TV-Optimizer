@@ -12,7 +12,7 @@ mkdir -p "$ANDROID_AVD_HOME"
 
 "$tools/sdkmanager" --licenses < <(yes) > /dev/null
 "$tools/sdkmanager" --install emulator platform-tools platforms\;android-36 build-tools\;36.0.0 "$image"
-"$tools/avdmanager" create avd --force --name "$name" --package "$image" <<< no
+"$tools/avdmanager" create avd --force --name "$name" --package "$image" --device tv_1080p <<< no
 df -h "$ANDROID_AVD_HOME"
 if [ "$(df --output=avail -k "$ANDROID_AVD_HOME" | tail -1)" -lt 8388608 ]; then
     echo 'At least 8 GiB is required for the Android TV data partition.' >&2
@@ -49,6 +49,9 @@ while (( SECONDS < deadline )); do
                 printf 'H1R0 fixture %s=' "$property"
                 "$adb" -s "$serial" shell getprop "$property"
             done
+            # A TV integration test must not use the generic portrait AVD hardware.
+            "$adb" -s "$serial" shell wm size
+            "$adb" -s "$serial" shell wm density
             fixture=$(mktemp -d)
             "$build_tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" \
                 --manifest tests/Tests/AndroidFixture.xml -o "$fixture/unsigned.apk"

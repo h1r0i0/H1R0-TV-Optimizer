@@ -37,7 +37,9 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         await CheckStock(id, identity, original, token);
         var hash = await HashFile(apkPath, token);
         await CheckLauncher(id, identity, hash, token);
-        await StartAndCheck(id, identity.UserId, LauncherComponent, token);
+        // Preview as an ordinary TV app. A HOME-category launch before selecting
+        // the default HOME may be replaced by Android with the current stock home.
+        await StartAndCheck(id, identity.UserId, LauncherComponent, token, preview: true);
         return new(id, identity, original, hash);
     }
 
@@ -191,10 +193,10 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         await VerifyIdentity(id, identity, token);
     }
 
-    private async Task StartAndCheck(string id, int user, string component, CancellationToken token)
+    private async Task StartAndCheck(string id, int user, string component, CancellationToken token, bool preview = false)
     {
         var output = await Shell(id, token, "am", "start", "-W", "--user", User(user), "-a", "android.intent.action.MAIN",
-            "-c", "android.intent.category.HOME", "-n", component);
+            "-c", preview ? "android.intent.category.LEANBACK_LAUNCHER" : "android.intent.category.HOME", "-n", component);
         if (!AdbClient.Lines(output).Contains("Status: ok"))
             throw new InvalidOperationException("Android не подтвердил запуск домашнего экрана.");
         await CheckForeground(id, user, component, token);
