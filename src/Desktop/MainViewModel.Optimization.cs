@@ -13,6 +13,16 @@ public sealed partial class MainViewModel
     private AutomaticOptimizationPlan? automaticPlan;
     private RecoveryEntry? selectedRecovery;
     private string optimizationPackage = "";
+    private int optimizationModeIndex;
+
+    public int OptimizationModeIndex
+    {
+        get => optimizationModeIndex;
+        set
+        {
+            if (Set(ref optimizationModeIndex, value)) ClearPlan();
+        }
+    }
 
     public ICommand PrepareOptimization { get; private set; } = null!;
     public ICommand ApplyOptimization { get; private set; } = null!;
@@ -59,8 +69,12 @@ public sealed partial class MainViewModel
         { Steps.Count: 0 } => "Для этой прошивки нет доступных подтверждённых действий.",
         var proposed => $"{proposed.Identity.Manufacturer} {proposed.Identity.Model} · {proposed.Identity.Fingerprint}\n" +
             $"Ревизия: {proposed.HardwareRevision ?? "не указана"} · Пользователь Android: {proposed.Identity.UserId}\n" +
-            string.Join("\n", proposed.Steps.Select((step, index) =>
-                $"{index + 1}. Отключить {step.Package.Name} · исходно {(step.Package.State == EnabledState.Default ? "по манифесту" : "явно включён")}")) +
+            string.Join("\n\n", proposed.Steps.Select((step, index) =>
+                $"{index + 1}. Отключить {step.Plan.Package.Name} · {(step.Rule.Risk == ProfileRisk.Low ? "низкий риск" : "средний риск")}\n" +
+                $"{step.Rule.Purpose}\nПоследствия: {step.Rule.Consequence}\n" +
+                $"Исходно: {(step.Plan.Package.State == EnabledState.Default ? "по манифесту" : "явно включён")}\n" +
+                $"Зависимости: {string.Join(", ", step.Rule.Dependencies.DefaultIfEmpty("нет в профиле"))}\n" +
+                $"Возврат: {step.Rule.Recovery}")) +
             "\nИсходное состояние каждого пакета сохраняется в журнале. При ошибке выполнение остановится."
     };
 
@@ -71,14 +85,16 @@ public sealed partial class MainViewModel
             ClearPlan();
             var target = SelectedDevice!.Id;
             var service = new OptimizationService(new AndroidPackageDevice(adb!), journal);
-            var proposed = await service.PlanAutomaticAsync(target, token);
-            if (SelectedDevice?.Id != target)
-                throw new InvalidOperationException("Выбранное устройство изменилось. Сформируйте план заново.");
+            var modeIndex = OptimizationModeIndex;
+            var mode = modeIndex == 1 ? AutomaticOptimizationMode.Extended : AutomaticOptimizationMode.Safe;
+            var proposed = await service.PlanAutomaticAsync(target, token, mode);
+            if (SelectedDevice?.Id != target || OptimizationModeIndex != modeIndex)
+                throw new InvalidOperationException("Устройство или режим изменились. Сформируйте план заново.");
             automaticPlan = proposed;
             Notify(nameof(AutomaticOptimizationPreview));
             CommandManager.InvalidateRequerySuggested();
             Status = proposed.Steps.Count == 0 ? AutomaticOptimizationPreview : "Проверьте план и подтвердите изменения.";
-        }), _ => ReadyForChange);
+        }), _ => ReadyForChange && OptimizationModeIndex is 0 or 1);
 
         ApplyAutomaticOptimization = new ActionCommand(_ => RunAsync(async token =>
         {
@@ -100,12 +116,12 @@ public sealed partial class MainViewModel
             var package = OptimizationPackage.Trim();
             var service = new OptimizationService(new AndroidPackageDevice(adb!), journal);
             var proposed = await service.PlanAsync(target, package, token);
-            if (SelectedDevice?.Id != target || OptimizationPackage.Trim() != package)
-                throw new InvalidOperationException("Выбранное устройство или пакет изменились. Проверьте план повторно.");
+            if (SelectedDevice?.Id != target || OptimizationPackage.Trim() != package || OptimizationModeIndex != 2)
+                throw new InvalidOperationException("Устройство, пакет или режим изменились. Проверьте план повторно.");
             plan = proposed;
             Notify(nameof(OptimizationPreview));
             Status = "Проверьте план перед отключением.";
-        }), _ => ReadyForChange && !string.IsNullOrWhiteSpace(OptimizationPackage));
+        }), _ => ReadyForChange && OptimizationModeIndex == 2 && !string.IsNullOrWhiteSpace(OptimizationPackage));
 
         ApplyOptimization = new ActionCommand(_ => RunAsync(async token =>
         {

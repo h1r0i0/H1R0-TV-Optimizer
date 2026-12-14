@@ -8,8 +8,10 @@ public enum EnabledState { Default = 0, Enabled = 1, DisabledUser = 3 }
 public sealed record TvIdentity(string Manufacturer, string Model, string Fingerprint, string Serial, int UserId);
 public sealed record PackageState(string Name, string Revision, EnabledState State, bool EffectivelyEnabled = true);
 public sealed record OptimizationPlan(string DeviceId, TvIdentity Identity, PackageState Package);
+public enum AutomaticOptimizationMode { Safe, Extended }
+public sealed record AutomaticOptimizationStep(OptimizationPlan Plan, ProfileRule Rule);
 public sealed record AutomaticOptimizationPlan(string DeviceId, TvIdentity Identity, string? HardwareRevision,
-    string CatalogSha256, IReadOnlyList<OptimizationPlan> Steps);
+    string CatalogSha256, AutomaticOptimizationMode Mode, IReadOnlyList<AutomaticOptimizationStep> Steps);
 public sealed record RecoveryEntry(long Id, TvIdentity Identity, PackageState Package, string Status, DateTimeOffset Created)
 {
     public string Label => $"{Package.Name} · {Created.ToLocalTime():g} · {Status switch
@@ -23,7 +25,7 @@ public interface IPackageDevice
 {
     Task<TvIdentity> IdentifyAsync(string id, CancellationToken token);
     Task<string?> HardwareRevisionAsync(string id, CancellationToken token);
-    Task<IReadOnlySet<string>> EnabledThirdPartyAsync(string id, int userId, CancellationToken token);
+    Task<IReadOnlySet<string>> EnabledPackagesAsync(string id, int userId, bool thirdPartyOnly, CancellationToken token);
     Task<PackageState> InspectAsync(string id, TvIdentity identity, string package, CancellationToken token);
     Task WriteAsync(string id, int userId, string package, EnabledState state, CancellationToken token);
 }
@@ -32,9 +34,11 @@ public sealed class AndroidPackageDevice(AdbClient adb) : IPackageDevice
 {
     public Task<string?> HardwareRevisionAsync(string id, CancellationToken token) => adb.HardwareRevisionAsync(id, token);
 
-    public async Task<IReadOnlySet<string>> EnabledThirdPartyAsync(string id, int userId, CancellationToken token)
+    public async Task<IReadOnlySet<string>> EnabledPackagesAsync(string id, int userId, bool thirdPartyOnly, CancellationToken token)
     {
-        var result = await Read(id, token, "pm", "list", "packages", "-3", "-e", "--user", userId.ToString(CultureInfo.InvariantCulture));
+        string[] filter = thirdPartyOnly ? ["-3"] : [];
+        var result = await Read(id, token,
+            ["pm", "list", "packages", .. filter, "-e", "--user", userId.ToString(CultureInfo.InvariantCulture)]);
         return AdbClient.Lines(result).Where(line => line.StartsWith("package:", StringComparison.Ordinal))
             .Select(line => line["package:".Length..]).ToHashSet(StringComparer.Ordinal);
     }

@@ -196,37 +196,47 @@ public sealed class RecoveryJournal(string databasePath)
 
 public sealed class OptimizationService(IPackageDevice device, RecoveryJournal journal)
 {
-    public async Task<AutomaticOptimizationPlan> PlanAutomaticAsync(string deviceId, CancellationToken token)
+    public async Task<AutomaticOptimizationPlan> PlanAutomaticAsync(string deviceId, CancellationToken token,
+        AutomaticOptimizationMode mode = AutomaticOptimizationMode.Safe)
     {
         var catalog = await FirmwareProfiles.LoadBundledAsync(token);
         var identity = await device.IdentifyAsync(deviceId, token);
         var revision = await device.HardwareRevisionAsync(deviceId, token);
         var profile = catalog.Match(identity, revision)
             ?? throw new InvalidOperationException("Для этой модели, прошивки и ревизии нет проверенного профиля оптимизации.");
-        var available = await device.EnabledThirdPartyAsync(deviceId, identity.UserId, token);
-        var steps = new List<OptimizationPlan>();
-        foreach (var rule in FirmwareProfiles.AutomaticRules(profile).Where(rule => available.Contains(rule.Package)))
-            steps.Add(await PlanPackageAsync(deviceId, identity, rule.Package, token));
+        var available = await device.EnabledPackagesAsync(deviceId, identity.UserId, thirdPartyOnly: true, token);
+        var enabled = mode == AutomaticOptimizationMode.Extended
+            ? await device.EnabledPackagesAsync(deviceId, identity.UserId, thirdPartyOnly: false, token)
+            : available;
+        var steps = new List<AutomaticOptimizationStep>();
+        foreach (var rule in FirmwareProfiles.AutomaticRules(profile, mode, enabled).Where(rule => available.Contains(rule.Package)))
+            steps.Add(new(await PlanPackageAsync(deviceId, identity, rule.Package, token), rule));
         await CheckIdentity(deviceId, identity, token);
         if (await device.HardwareRevisionAsync(deviceId, token) != revision)
             throw new InvalidOperationException("Аппаратная ревизия изменилась. Сформируйте план заново.");
-        return new(deviceId, identity, revision, catalog.Sha256, steps.AsReadOnly());
+        return new(deviceId, identity, revision, catalog.Sha256, mode, steps.AsReadOnly());
     }
 
     public async Task ApplyAutomaticAsync(AutomaticOptimizationPlan plan, CancellationToken token)
     {
-        var confirmed = plan.Steps.ToArray();
+        var confirmed = plan.Steps.Select(step => step.Plan).ToArray();
         using var gate = journal.Lock();
-        var current = await PlanAutomaticAsync(plan.DeviceId, token);
+        var current = await PlanAutomaticAsync(plan.DeviceId, token, plan.Mode);
         if (confirmed.Length == 0 || current.Identity != plan.Identity || current.HardwareRevision != plan.HardwareRevision ||
-            current.CatalogSha256 != plan.CatalogSha256 || !current.Steps.SequenceEqual(confirmed))
+            current.CatalogSha256 != plan.CatalogSha256 || !current.Steps.Select(step => step.Plan).SequenceEqual(confirmed))
             throw new InvalidOperationException("Автоматический план изменился. Проверьте его заново.");
         var optimization = Guid.NewGuid();
         foreach (var step in current.Steps)
         {
             if (await device.HardwareRevisionAsync(plan.DeviceId, token) != current.HardwareRevision)
                 throw new InvalidOperationException("Аппаратная ревизия изменилась. Операции остановлены.");
-            await ApplyCoreAsync(step, token, optimization);
+            if (step.Rule.Dependencies.Length > 0)
+            {
+                var enabled = await device.EnabledPackagesAsync(plan.DeviceId, current.Identity.UserId, thirdPartyOnly: false, token);
+                if (!step.Rule.Dependencies.All(enabled.Contains))
+                    throw new InvalidOperationException("Состояние зависимости изменилось. Операции остановлены.");
+            }
+            await ApplyCoreAsync(step.Plan, token, optimization);
         }
     }
 

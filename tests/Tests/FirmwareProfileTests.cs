@@ -62,6 +62,19 @@ internal static class FirmwareProfileTests
             Check(FirmwareObservations.ForModel("TCL", "50P735").Count == 0);
             var bundled = await FirmwareProfiles.LoadBundledAsync(default);
             Check(bundled.Match(new("TCL", "43P735", "arbitrary", "test", 0), null) is null);
+        }),
+        ("Safe and extended plans preserve required packages and reject missing dependencies", () =>
+        {
+            var profile = Parse(Sample).Match(new("H1R0", "Test TV", "test/build:1", "fixture", 0), "r2")!;
+            var basic = profile.Rules.Single() with { VerifiedForOptimization = true };
+            var extended = basic with { Package = "example.extra", Risk = ProfileRisk.Moderate, Dependencies = ["example.required"] };
+            var required = basic with { Package = "example.required" };
+            profile = profile with { Rules = [basic, extended, required] };
+            var enabled = new HashSet<string> { "example.required" };
+            Check(FirmwareProfiles.AutomaticRules(profile, AutomaticOptimizationMode.Safe, enabled).SequenceEqual([basic]));
+            Check(FirmwareProfiles.AutomaticRules(profile, AutomaticOptimizationMode.Extended, enabled).SequenceEqual([basic, extended]));
+            Check(FirmwareProfiles.AutomaticRules(profile, AutomaticOptimizationMode.Extended, new HashSet<string>()).SequenceEqual([basic]));
+            return Task.CompletedTask;
         })
     ];
 

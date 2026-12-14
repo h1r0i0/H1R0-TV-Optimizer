@@ -87,8 +87,8 @@ public sealed class FirmwareProfiles
                     rule.Dependencies.Distinct(StringComparer.Ordinal).Count() != rule.Dependencies.Length)
                     throw new InvalidDataException("У правила отсутствуют сведения о риске, зависимостях или восстановлении.");
                 PackageProtection.ValidateName(rule.Package);
-                if (rule.VerifiedForOptimization && rule.Risk != ProfileRisk.Low)
-                    throw new InvalidDataException("Для автоматического плана допускаются только правила низкого риска.");
+                if (rule.VerifiedForOptimization && rule.Risk is ProfileRisk.High or ProfileRisk.Critical)
+                    throw new InvalidDataException("Для автоматического плана допускается только низкий или средний риск.");
                 if (!packages.Add(rule.Package)) throw new InvalidDataException("Пакет повторяется в профиле.");
                 foreach (var dependency in rule.Dependencies)
                 {
@@ -129,11 +129,16 @@ public sealed class FirmwareProfiles
         }).ToArray();
     }
 
-    internal static IEnumerable<ProfileRule> AutomaticRules(FirmwareProfile profile)
+    public static IEnumerable<ProfileRule> AutomaticRules(FirmwareProfile profile, AutomaticOptimizationMode mode,
+        IReadOnlySet<string> enabled)
     {
+        if (mode is not (AutomaticOptimizationMode.Safe or AutomaticOptimizationMode.Extended))
+            throw new ArgumentOutOfRangeException(nameof(mode));
         var required = profile.Rules.SelectMany(rule => rule.Dependencies).ToHashSet(StringComparer.Ordinal);
-        return profile.Rules.Where(rule => rule.VerifiedForOptimization && rule.Risk == ProfileRisk.Low &&
-            rule.Dependencies.Length == 0 && !required.Contains(rule.Package));
+        return profile.Rules.Where(rule => rule.VerifiedForOptimization && !required.Contains(rule.Package) &&
+            (mode == AutomaticOptimizationMode.Safe
+                ? rule.Risk == ProfileRisk.Low && rule.Dependencies.Length == 0
+                : rule.Risk is ProfileRisk.Low or ProfileRisk.Moderate && rule.Dependencies.All(enabled.Contains)));
     }
 
     private static bool ValidText(string? value) => value is { Length: > 0 and <= 512 } &&
