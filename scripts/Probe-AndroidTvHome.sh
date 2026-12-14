@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Run only against the disposable Android TV Emulator started by Test-AndroidTv.sh.
+# Run only against a disposable TV instance started by the project probe workflows.
 set -euo pipefail
 
 adb=$1
 serial=$2
 apk=$3
-[[ "$serial" == emulator-5554 ]]
+[[ "$serial" == emulator-5554 || ( "${H1R0_WAYDROID_PROBE:-0}" == 1 && "$serial" =~ ^192\.168\.240\.[0-9]+:5555$ ) ]]
 shell() { "$adb" -s "$serial" shell "$@"; }
 
 user=$(shell am get-current-user | tr -d '\r')

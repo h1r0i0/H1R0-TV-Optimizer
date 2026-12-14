@@ -1,0 +1,13 @@
+name: Waydroid TV HOME probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - name: Probe third-party Android TV image on the disposable runner
+        run: bash scripts/Test-WaydroidTv.sh
