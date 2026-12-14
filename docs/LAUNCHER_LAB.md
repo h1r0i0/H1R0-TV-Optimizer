@@ -26,4 +26,31 @@ If stock must remain enabled, continue to offer normal app launch and
 native default-HOME selection only when supported; do not call that a
 successful replacement.
 
-CI result: not yet verified.
+CI result: PASS (isolated shell experiment, exact HOME key and rollback):
+https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49275890703
+Windows CI: 26/26, packaging and installation passed:
+https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49275890599
+
+## Application integration
+
+The application now uses the existing HomeSwitcher transaction, with a
+stock enabled-state snapshot and pending marker persisted before mutation.
+Isolation is limited to emulator-5554, user 0, the exact fingerprint,
+ro.kernel.qemu=1 and the known stock component. The original package is
+never uninstalled. Native selection remains guarded. Physical-device
+isolation is not enabled.
+
+A failed activation attempts immediate rollback; an incomplete record is
+retried on reconnect/poll of the selected emulator or on preview.
+An explicit restore writes a pending record before returning stock.
+No automatic restore is possible while ADB is unavailable or the PC is off.
+
+The integration test now exercises the C# implementation, exact stock
+state, actual HOME from Settings, service restart with a simulated
+interrupted journal, real emulator reboot and recovery. The isolated
+shell probe is retained as historical evidence; regular CI runs the full
+integration instead. New CI status: pending.
+
+This branch includes the main snapshot ebd68dd (Codex batch optimization,
+diagnostics, recovery). No changes are pushed to main by this integration.
+Physical HDMI and remote hardware remain unverified.

@@ -27,7 +27,6 @@ jobs:
         image: ${{ fromJSON(inputs.android36x86 && '["android-36;android-tv;x86"]' || inputs.legacy && '["android-26;android-tv;x86","android-27;android-tv;x86","android-33;android-tv;x86"]' || inputs.probe && '["android-30;android-tv;x86","android-34;android-tv;x86","android-36;google-tv;x86_64"]' || '["android-36;android-tv;x86_64"]') }}
     env:
       H1R0_TV_IMAGE: ${{ matrix.image }}
-      H1R0_HOME_ISOLATION_LAB: ${{ github.ref == 'refs/heads/chatgpt/launcher-home-fix' && github.event_name == 'push' && '1' || '0' }}
       H1R0_HOME_PROBE: ${{ (inputs.probe || inputs.legacy || inputs.android36x86) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v6

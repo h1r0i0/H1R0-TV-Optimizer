@@ -2,7 +2,7 @@ using H1R0.TV;
 
 if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
 {
-    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(6));
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(10));
     var token = deadline.Token;
     var transport = new AdbProcess(adbPath);
     var client = new AdbClient(transport);
@@ -45,10 +45,61 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
         await home.InstallAsync(serial, launcherApk, token);
         var trial = await home.PreviewAsync(serial, launcherApk, token);
         await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
+        var stockPackage = trial.Original.Split('/')[0];
+        async Task<int?> StockState()
+        {
+            var dump = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "package", stockPackage], token);
+            Check(dump.Success);
+            return HomeSwitcher.ParseStockState(dump.Output);
+        }
+        var initialState = await StockState();
+        Check(initialState is 0 or 1);
         await home.ActivateAsync(trial, token);
+        Check(await StockState() == 3);
         await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
+        var recoveryPath = Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Single();
+        var recovery = System.Text.Json.JsonSerializer.Deserialize<HomePreview>(await File.ReadAllBytesAsync(recoveryPath, token))!;
+        Check(recovery.StockState == initialState && !recovery.Pending);
         var reopened = new HomeSwitcher(client, new RecoveryJournal(Path.Combine(folder, "recovery.db")), Path.Combine(folder, "homes"));
+        Check(!await reopened.RecoverPendingAsync(serial, token));
         await reopened.RestoreAsync(serial, token);
+        Check(await StockState() == initialState);
+        // A simulated interrupted commit must recover the same state after service restart.
+        var trial2 = await home.PreviewAsync(serial, launcherApk, token);
+        await home.ActivateAsync(trial2, token);
+        recoveryPath = Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Single();
+        recovery = System.Text.Json.JsonSerializer.Deserialize<HomePreview>(await File.ReadAllBytesAsync(recoveryPath, token))!;
+        await File.WriteAllBytesAsync(recoveryPath, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(recovery with { Pending = true }), token);
+        Check(await reopened.RecoverPendingAsync(serial, token));
+        Check(await StockState() == initialState);
+        Console.WriteLine("PASS Android TV Emulator: interrupted journal recovery after service restart");
+        // A real reboot on the disposable CI emulator, never on a user device.
+        var trial3 = await home.PreviewAsync(serial, launcherApk, token);
+        await home.ActivateAsync(trial3, token);
+        var boot = await transport.RunAsync(["-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"], token);
+        Check(boot.Success && Guid.TryParse(boot.Output.Trim(), out _));
+        Check((await transport.RunAsync(["-s", serial, "reboot"], token)).Success);
+        bool booted = false;
+        for (int attempt = 0; attempt < 90; attempt++)
+        {
+            await Task.Delay(2000, token);
+            try
+            {
+                var ready = await transport.RunAsync(["-s", serial, "shell", "getprop", "sys.boot_completed"], token);
+                var bootId = await transport.RunAsync(["-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"], token);
+                if (ready.Success && ready.Output.Trim() == "1" && bootId.Success &&
+                    Guid.TryParse(bootId.Output.Trim(), out _) && bootId.Output.Trim() != boot.Output.Trim())
+                { booted = true; break; }
+            }
+            catch (TimeoutException) { }
+        }
+        Check(booted && await StockState() == 3);
+        Check((await transport.RunAsync(["-s", serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP"], token)).Success);
+        Check((await transport.RunAsync(["-s", serial, "shell", "input", "keyevent", "KEYCODE_HOME"], token)).Success);
+        await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
+        await reopened.RestoreAsync(serial, token);
+        Check(await StockState() == initialState);
+        Console.WriteLine("PASS Android TV Emulator: real reboot, persistent H1R0 HOME and exact rollback");
         var stock = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "activity", "activities"], token);
         Check(stock.Success && HomeSwitcher.ForegroundMatches(stock.Output, trial.Identity.UserId, trial.Original));
         Check(!Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Any());
@@ -60,6 +111,15 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
 
 var cases = new (string Name, Func<Task> Run)[]
 {
+    ("HOME stock state parser rejects ambiguous and non-installed records", () =>
+    {
+        Check(HomeSwitcher.ParseStockState("  User 0: installed=true hidden=false enabled=0 instant=false") == 0);
+        Check(HomeSwitcher.ParseStockState("  User 0: installed=true hidden=false enabled=3 instant=false") == 3);
+        Check(HomeSwitcher.ParseStockState("  User 10: installed=true enabled=1") is null);
+        Check(HomeSwitcher.ParseStockState("  User 0: installed=false enabled=1") is null);
+        Check(HomeSwitcher.ParseStockState("  User 0: installed=true enabled=1\n  User 0: installed=true enabled=0") is null);
+        return Task.CompletedTask;
+    }),
     ("Higher-priority stock HOME blocks mutation", async () =>
     {
         const string stock = "com.google.android.tvlauncher/.MainActivity";
@@ -193,6 +253,9 @@ var cases = new (string Name, Func<Task> Run)[]
         Check(report.Sections.Single(x => x.Name == "ОЗУ доступно").Value == "256 МиБ");
         Check(report.Sections.Single(x => x.Name == "Процессор").Value is null);
         Check(report.Sections.Single(x => x.Name == "Главный экран").Value == "com.tv.home/.Home");
+        Check(report.Sections.Single(x => x.Name == "Причина загрузки по данным Android").Value == "watchdog");
+        var failures = report.Sections.Single(x => x.Name == "Признаки зависаний и перезагрузок").Value!;
+        Check(failures.Contains("Строк в выборке: 1") && failures.Contains("срабатывание watchdog"));
         Check(report.Packages.SequenceEqual(new PackageInfo[]
         {
             new("android", "Системный", "Включён"), new("com.example.tv", "Пользовательский", "Отключён")
@@ -330,7 +393,9 @@ static void AddReport(FakeAdb fake)
     Shell(["am", "get-current-user"], "10");
     Shell(["cmd", "package", "resolve-activity", "--brief", "--user", "10",
         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], "com.tv.home/.Home");
-    Shell(["logcat", "-d", "-t", "100", "*:E"], "--------- beginning of main");
+    Shell(["logcat", "-d", "-t", "100", "*:E"],
+        "--------- beginning of main\nE ActivityManager: ANR in com.example.tv\nE ExampleApp: ANR in sample text");
+    Shell(["getprop", "sys.boot.reason"], "watchdog");
     Shell(["pm", "list", "packages", "--user", "10"], "package:android\npackage:com.example.tv\npackage:bad;command");
     Shell(["pm", "list", "packages", "-s", "--user", "10"], "package:android");
     Shell(["pm", "list", "packages", "-d", "--user", "10"], "package:com.example.tv");

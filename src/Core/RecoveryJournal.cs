@@ -37,6 +37,11 @@ public sealed class RecoveryJournal(string databasePath)
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS operations_active_package
                     ON operations(identity, package) WHERE status IN ('pending', 'applied');
+                CREATE TABLE IF NOT EXISTS optimization_steps (
+                    operation_id INTEGER PRIMARY KEY,
+                    run_id TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS optimization_steps_run ON optimization_steps(run_id);
                 """;
             command.ExecuteNonQuery();
             return connection;
@@ -62,10 +67,39 @@ public sealed class RecoveryJournal(string databasePath)
         return entries;
     }
 
-    internal long Add(TvIdentity identity, PackageState package)
+    public IReadOnlyList<RecoveryEntry> LatestOptimization(TvIdentity identity)
+    {
+        var active = List().Where(entry => entry.Identity == identity && entry.Status != "restored").ToArray();
+        if (active.Length == 0) return [];
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT operation_id FROM optimization_steps
+            WHERE run_id = (SELECT run_id FROM optimization_steps WHERE operation_id = $id)
+            """;
+        command.Parameters.AddWithValue("$id", active[0].Id);
+        using var reader = command.ExecuteReader();
+        var ids = new HashSet<long>();
+        while (reader.Read()) ids.Add(reader.GetInt64(0));
+        return ids.Count == 0 ? [active[0]] : active.Where(entry => ids.Contains(entry.Id)).ToArray();
+    }
+
+    internal long Add(TvIdentity identity, PackageState package, Guid? optimization = null)
     {
         using var connection = Open();
-        return Insert(connection, null, identity, package, DateTimeOffset.UtcNow, Guid.NewGuid());
+        if (optimization is null)
+            return Insert(connection, null, identity, package, DateTimeOffset.UtcNow, Guid.NewGuid());
+        using var transaction = connection.BeginTransaction();
+        var id = Insert(connection, transaction, identity, package, DateTimeOffset.UtcNow, Guid.NewGuid());
+        if (id == 0) throw new InvalidOperationException("Для пакета уже есть активная запись восстановления.");
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT INTO optimization_steps(operation_id, run_id) VALUES ($id, $run)";
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$run", optimization.Value.ToString("D"));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return id;
     }
 
     private static long Insert(SqliteConnection connection, SqliteTransaction? batch, TvIdentity identity,
@@ -162,9 +196,48 @@ public sealed class RecoveryJournal(string databasePath)
 
 public sealed class OptimizationService(IPackageDevice device, RecoveryJournal journal)
 {
+    public async Task<AutomaticOptimizationPlan> PlanAutomaticAsync(string deviceId, CancellationToken token)
+    {
+        var catalog = await FirmwareProfiles.LoadBundledAsync(token);
+        var identity = await device.IdentifyAsync(deviceId, token);
+        var revision = await device.HardwareRevisionAsync(deviceId, token);
+        var profile = catalog.Match(identity, revision)
+            ?? throw new InvalidOperationException("Для этой модели, прошивки и ревизии нет проверенного профиля оптимизации.");
+        var available = await device.EnabledThirdPartyAsync(deviceId, identity.UserId, token);
+        var steps = new List<OptimizationPlan>();
+        foreach (var rule in FirmwareProfiles.AutomaticRules(profile).Where(rule => available.Contains(rule.Package)))
+            steps.Add(await PlanPackageAsync(deviceId, identity, rule.Package, token));
+        await CheckIdentity(deviceId, identity, token);
+        if (await device.HardwareRevisionAsync(deviceId, token) != revision)
+            throw new InvalidOperationException("Аппаратная ревизия изменилась. Сформируйте план заново.");
+        return new(deviceId, identity, revision, catalog.Sha256, steps.AsReadOnly());
+    }
+
+    public async Task ApplyAutomaticAsync(AutomaticOptimizationPlan plan, CancellationToken token)
+    {
+        var confirmed = plan.Steps.ToArray();
+        using var gate = journal.Lock();
+        var current = await PlanAutomaticAsync(plan.DeviceId, token);
+        if (confirmed.Length == 0 || current.Identity != plan.Identity || current.HardwareRevision != plan.HardwareRevision ||
+            current.CatalogSha256 != plan.CatalogSha256 || !current.Steps.SequenceEqual(confirmed))
+            throw new InvalidOperationException("Автоматический план изменился. Проверьте его заново.");
+        var optimization = Guid.NewGuid();
+        foreach (var step in current.Steps)
+        {
+            if (await device.HardwareRevisionAsync(plan.DeviceId, token) != current.HardwareRevision)
+                throw new InvalidOperationException("Аппаратная ревизия изменилась. Операции остановлены.");
+            await ApplyCoreAsync(step, token, optimization);
+        }
+    }
+
     public async Task<OptimizationPlan> PlanAsync(string deviceId, string package, CancellationToken token)
     {
         var identity = await device.IdentifyAsync(deviceId, token);
+        return await PlanPackageAsync(deviceId, identity, package, token);
+    }
+
+    private async Task<OptimizationPlan> PlanPackageAsync(string deviceId, TvIdentity identity, string package, CancellationToken token)
+    {
         var snapshot = await device.InspectAsync(deviceId, identity, package, token);
         if (!snapshot.EffectivelyEnabled || snapshot.State is not (EnabledState.Default or EnabledState.Enabled))
             throw new InvalidOperationException("Для отключения требуется исходное включённое состояние.");
@@ -174,13 +247,18 @@ public sealed class OptimizationService(IPackageDevice device, RecoveryJournal j
     public async Task ApplyAsync(OptimizationPlan plan, CancellationToken token)
     {
         using var gate = journal.Lock();
+        await ApplyCoreAsync(plan, token);
+    }
+
+    private async Task ApplyCoreAsync(OptimizationPlan plan, CancellationToken token, Guid? optimization = null)
+    {
         var current = await PlanAsync(plan.DeviceId, plan.Package.Name, token);
         if (current != plan) throw new InvalidOperationException("Устройство или пакет изменились. Сформируйте план заново.");
         if (journal.List().Any(x => x.Identity == current.Identity && x.Status == "pending"))
             throw new InvalidOperationException("Сначала завершите восстановление неподтверждённой операции на этом ТВ.");
         await CheckIdentity(plan.DeviceId, plan.Identity, token);
         token.ThrowIfCancellationRequested();
-        var id = journal.Add(plan.Identity, plan.Package);
+        var id = journal.Add(plan.Identity, plan.Package, optimization);
         await device.WriteAsync(plan.DeviceId, plan.Identity.UserId, plan.Package.Name, EnabledState.DisabledUser, token);
         await VerifyAsync(plan.DeviceId, plan.Identity, plan.Package with { State = EnabledState.DisabledUser, EffectivelyEnabled = false }, token);
         journal.Update(id, "applied");
@@ -191,6 +269,23 @@ public sealed class OptimizationService(IPackageDevice device, RecoveryJournal j
         using var gate = journal.Lock();
         var entry = journal.List().SingleOrDefault(x => x.Id == id)
             ?? throw new InvalidOperationException("Запись восстановления не найдена.");
+        await RestoreCoreAsync(deviceId, entry, token);
+    }
+
+    public async Task RestoreLatestAsync(string deviceId, TvIdentity identity, IReadOnlyList<long> confirmedIds, CancellationToken token)
+    {
+        var confirmed = confirmedIds.ToArray();
+        using var gate = journal.Lock();
+        await CheckIdentity(deviceId, identity, token);
+        var current = journal.LatestOptimization(identity);
+        if (confirmed.Length == 0 || !current.Select(entry => entry.Id).SequenceEqual(confirmed))
+            throw new InvalidOperationException("Состав последней оптимизации изменился. Проверьте записи заново.");
+        foreach (var entry in current)
+            await RestoreCoreAsync(deviceId, entry, token);
+    }
+
+    private async Task RestoreCoreAsync(string deviceId, RecoveryEntry entry, CancellationToken token)
+    {
         if (entry.Status == "restored") return;
         await CheckIdentity(deviceId, entry.Identity, token);
         var current = await device.InspectAsync(deviceId, entry.Identity, entry.Package.Name, token);

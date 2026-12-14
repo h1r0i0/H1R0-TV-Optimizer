@@ -6,7 +6,8 @@ using System.Text.RegularExpressions;
 
 namespace H1R0.TV;
 
-public sealed record HomePreview(string DeviceId, TvIdentity Identity, string Original, string ApkSha256);
+public sealed record HomePreview(string DeviceId, TvIdentity Identity, string Original, string ApkSha256,
+    int? StockState = null, bool Pending = false);
 
 public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal, string recoveryFolder)
 {
@@ -14,6 +15,8 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     public const string LauncherComponent = LauncherPackage + "/.HomeActivity";
     private const string VerifiedFingerprint = "google/sdk_google_atv64_x86_64/emu64xa:16/BT2A.260319.001/15058170:user/dev-keys";
     private readonly AndroidPackageDevice android = new(adb);
+    private const string LabStock = "com.google.android.tvlauncher/.MainActivity";
+    private const string LabPackage = "com.google.android.tvlauncher";
 
     public async Task InstallAsync(string id, string path, CancellationToken token)
     {
@@ -31,8 +34,17 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     {
         using var gate = journal.Lock();
         var identity = await EligibleIdentity(id, token);
-        if (File.Exists(RecoveryPath(identity)))
+        var savedPath = RecoveryPath(identity);
+        if (File.Exists(savedPath))
+        {
+            var saved = await ReadRecovery(savedPath, token);
+            if (saved.Pending)
+            {
+                await RestoreCore(id, saved, savedPath, token);
+                throw new InvalidOperationException("Незавершённая смена HOME отменена. Повторите пробный запуск.");
+            }
             throw new InvalidOperationException("Сначала завершите сохранённое восстановление домашнего экрана.");
+        }
         var original = await CurrentHome(id, identity.UserId, token);
         await CheckStock(id, identity, original, token);
         var hash = await HashFile(apkPath, token);
@@ -55,29 +67,41 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         await CheckLauncher(preview.DeviceId, identity, preview.ApkSha256, token);
         var candidates = await Shell(preview.DeviceId, token, "cmd", "package", "query-activities", "--user", User(identity.UserId),
             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME");
-        VerifyHomePriorities(candidates, preview.Original, LauncherComponent);
+        bool isolate = RequiresIsolation(candidates, preview.Original, LauncherComponent);
+        int? stockState = null;
+        if (isolate)
+        {
+            await RequireLab(preview.DeviceId, identity, preview.Original, token);
+            stockState = await ReadStockState(preview.DeviceId, identity, token);
+            if (stockState is not (0 or 1))
+                throw new InvalidOperationException("Штатный HOME не находится в ожидаемом включённом состоянии.");
+        }
         await CheckForeground(preview.DeviceId, identity.UserId, LauncherComponent, token);
         await VerifyIdentity(preview.DeviceId, identity, token);
         token.ThrowIfCancellationRequested();
 
-        Directory.CreateDirectory(recoveryFolder);
-        var temporary = path + ".tmp";
-        var snapshot = JsonSerializer.SerializeToUtf8Bytes(preview);
-        using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            file.Write(snapshot);
-            file.Flush(flushToDisk: true);
-        }
-        File.Move(temporary, path);
+        var recovery = preview with { StockState = stockState, Pending = true };
+        SaveRecovery(path, recovery, overwrite: false);
         try
         {
+            if (isolate)
+            {
+                await RequireLab(preview.DeviceId, identity, preview.Original, token);
+                if (await ReadStockState(preview.DeviceId, identity, token) != stockState)
+                    throw new InvalidOperationException("Состояние штатного HOME изменилось после подготовки.");
+                await Shell(preview.DeviceId, token, "pm", "disable-user", "--user", User(identity.UserId), LabPackage);
+                if (await ReadStockState(preview.DeviceId, identity, token) != 3)
+                    throw new InvalidOperationException("Android не подтвердил отключение штатного HOME.");
+            }
             await SetHome(preview.DeviceId, identity, LauncherComponent, token);
             await StartResolvedHome(preview.DeviceId, identity.UserId, LauncherComponent, token);
+            await VerifyIdentity(preview.DeviceId, identity, token);
+            SaveRecovery(path, recovery with { Pending = false }, overwrite: true);
         }
         catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or OperationCanceledException or IOException)
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            try { await RestoreCore(preview.DeviceId, preview, path, deadline.Token); }
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            try { await RestoreCore(preview.DeviceId, recovery, path, deadline.Token); }
             catch (Exception restoreError) when (restoreError is InvalidOperationException or TimeoutException or OperationCanceledException or IOException)
             {
                 throw new InvalidOperationException("Смена HOME не подтверждена. Подключите тот же ТВ и выберите «Вернуть штатный HOME». Запись сохранена.", exception);
@@ -92,10 +116,46 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         var identity = await EligibleIdentity(id, token);
         var path = RecoveryPath(identity);
         if (!File.Exists(path)) throw new InvalidOperationException("Для этого устройства и пользователя нет сохранённой смены HOME.");
-        if (new FileInfo(path).Length > 8192) throw new InvalidDataException("Запись восстановления HOME повреждена.");
-        var snapshot = JsonSerializer.Deserialize<HomePreview>(await File.ReadAllBytesAsync(path, token))
-            ?? throw new InvalidDataException("Запись восстановления HOME повреждена.");
+        var snapshot = await ReadRecovery(path, token);
+        if (snapshot.Identity != identity)
+            throw new InvalidOperationException("Устройство или пользователь не совпадают с записью.");
+        SaveRecovery(path, snapshot with { Pending = true }, overwrite: true);
         await RestoreCore(id, snapshot, path, token);
+    }
+
+    public async Task<bool> RecoverPendingAsync(string id, CancellationToken token)
+    {
+        using var gate = journal.Lock();
+        var identity = await EligibleIdentity(id, token);
+        var path = RecoveryPath(identity);
+        if (!File.Exists(path)) return false;
+        var snapshot = await ReadRecovery(path, token);
+        if (!snapshot.Pending) return false;
+        await RestoreCore(id, snapshot, path, token);
+        return true;
+    }
+
+    private static async Task<HomePreview> ReadRecovery(string path, CancellationToken token)
+    {
+        if (new FileInfo(path).Length > 8192) throw new InvalidDataException("Запись восстановления HOME повреждена.");
+        return JsonSerializer.Deserialize<HomePreview>(await File.ReadAllBytesAsync(path, token))
+            ?? throw new InvalidDataException("Запись восстановления HOME повреждена.");
+    }
+
+    private static void SaveRecovery(string path, HomePreview snapshot, bool overwrite)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                file.Write(JsonSerializer.SerializeToUtf8Bytes(snapshot));
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, path, overwrite);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
     private async Task RestoreCore(string id, HomePreview snapshot, string path, CancellationToken token)
@@ -103,6 +163,22 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         var identity = await EligibleIdentity(id, token);
         if (identity != snapshot.Identity)
             throw new InvalidOperationException("Устройство, прошивка или пользователь не совпадают с записью восстановления.");
+        if (snapshot.StockState is { } originalState)
+        {
+            await RequireLab(id, identity, snapshot.Original, token);
+            if (originalState is not (0 or 1))
+                throw new InvalidDataException("Недопустимое исходное состояние HOME.");
+            var currentState = await ReadStockState(id, identity, token);
+            if (currentState != originalState)
+            {
+                if (currentState != 3)
+                    throw new InvalidOperationException("Штатный пакет изменён вне H1R0; требуется ручная проверка.");
+                await Shell(id, token, "pm", originalState == 0 ? "default-state" : "enable",
+                    "--user", User(identity.UserId), LabPackage);
+            }
+            if (await ReadStockState(id, identity, token) != originalState)
+                throw new InvalidOperationException("Android не подтвердил исходное состояние штатного пакета.");
+        }
         await CheckStock(id, identity, snapshot.Original, token);
         var current = await ResolveHome(id, identity.UserId, token);
         if (current is not null && current != snapshot.Original && current != LauncherComponent)
@@ -121,6 +197,32 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
             identity.Model != "sdk_google_atv64_x86_64")
             throw new InvalidOperationException("Смена HOME в этой версии проверена только на профиле Android TV Emulator API 36.");
         return identity;
+    }
+
+    private async Task RequireLab(string id, TvIdentity identity, string original, CancellationToken token)
+    {
+        if (id != "emulator-5554" || identity.UserId != 0 || original != LabStock ||
+            identity.Fingerprint != VerifiedFingerprint || identity.Manufacturer != "Google" ||
+            identity.Model != "sdk_google_atv64_x86_64" ||
+            await Shell(id, token, "getprop", "ro.kernel.qemu") != "1")
+            throw new InvalidOperationException("Обратимое отключение штатного HOME разрешено только для точного профиля SDK-эмулятора. Физические ТВ заблокированы.");
+        await VerifyIdentity(id, identity, token);
+    }
+
+    private async Task<int> ReadStockState(string id, TvIdentity identity, CancellationToken token)
+    {
+        var packages = await Shell(id, token, "pm", "list", "packages", "-s", "--user", User(identity.UserId), LabPackage);
+        if (!AdbClient.Lines(packages).Contains("package:" + LabPackage))
+            throw new InvalidOperationException("Штатный системный пакет не подтверждён.");
+        var detail = await Shell(id, token, "dumpsys", "package", LabPackage);
+        return ParseStockState(detail) ?? throw new InvalidOperationException("Состояние штатного пакета не определено однозначно.");
+    }
+
+    public static int? ParseStockState(string output)
+    {
+        var states = StockUserState().Matches(output);
+        return states.Count == 1 && int.TryParse(states[0].Groups[1].Value, CultureInfo.InvariantCulture, out int value)
+            ? value : null;
     }
 
     private async Task VerifyIdentity(string id, TvIdentity expected, CancellationToken token)
@@ -203,6 +305,10 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
 
     private async Task StartResolvedHome(string id, int user, string expected, CancellationToken token)
     {
+        var settings = await Shell(id, token, "am", "start", "-W", "--user", User(user), "-a", "android.settings.SETTINGS");
+        if (!AdbClient.Lines(settings).Contains("Status: ok") ||
+            ForegroundMatches(await Shell(id, token, "dumpsys", "activity", "activities"), user, expected))
+            throw new InvalidOperationException("Не удалось перейти с HOME в настройки для проверки кнопки.");
         await Shell(id, token, "input", "keyevent", "KEYCODE_HOME");
         await CheckForeground(id, user, expected, token);
     }
@@ -218,16 +324,22 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
 
     private async Task CheckForeground(string id, int user, string component, CancellationToken token)
     {
-        for (int attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < 8; attempt++)
         {
             var output = await Shell(id, token, "dumpsys", "activity", "activities");
             if (ForegroundMatches(output, user, component)) return;
-            if (attempt < 3) await Task.Delay(350, token);
+            if (attempt < 7) await Task.Delay(500, token);
         }
         throw new InvalidOperationException("Домашний экран не стал активным. Откройте пробный запуск и проверьте пульт.");
     }
 
     public static void VerifyHomePriorities(string output, string original, string target)
+    {
+        if (RequiresIsolation(output, original, target))
+            throw new InvalidOperationException("Прошивка отдаёт приоритет штатному HOME. Роль сохранена.");
+    }
+
+    private static bool RequiresIsolation(string output, string original, string target)
     {
         if (!TryNormalize(original, out _) || !TryNormalize(target, out _))
             throw new InvalidOperationException("Android не подтвердил кандидатов HOME.");
@@ -243,8 +355,7 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         var targetPriority = PriorityOf(target);
         if (originalPriority is null || targetPriority is null)
             throw new InvalidOperationException("Приоритеты HOME недоступны. Роль сохранена.");
-        if (originalPriority > targetPriority)
-            throw new InvalidOperationException($"Прошивка отдаёт приоритет штатному HOME ({originalPriority} против {targetPriority}). Роль сохранена.");
+        return originalPriority > targetPriority;
     }
 
     public static bool ForegroundMatches(string output, int user, string expected) =>
@@ -289,4 +400,6 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     private static partial Regex Resumed();
     [GeneratedRegex(@"(?m)^[ \t]*priority=(-?[0-9]+)\b[^\r\n]*\r?\n(?:(?![ \t]*priority=)[^\r\n]*\r?\n)*?[ \t]*packageName=([A-Za-z0-9_.]+)\b")]
     private static partial Regex CandidatePriority();
+    [GeneratedRegex(@"(?m)^[ \t]*User 0:[^\r\n]*\binstalled=true\b[^\r\n]*\benabled=([0-9]+)\b")]
+    private static partial Regex StockUserState();
 }

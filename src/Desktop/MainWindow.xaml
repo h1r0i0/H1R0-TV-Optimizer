@@ -117,6 +117,12 @@
       <TabItem Header="Оптимизация">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
+            <TextBlock Text="Безопасный план" FontSize="20" FontWeight="SemiBold"/>
+            <Button Content="Подобрать действия для этого ТВ" Command="{Binding PrepareAutomaticOptimization}" HorizontalAlignment="Left"/>
+            <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="12" Margin="0,8,0,10">
+              <TextBlock Text="{Binding AutomaticOptimizationPreview}" TextWrapping="Wrap"/>
+            </Border>
+            <Button Content="Подтвердить и выполнить план" Command="{Binding ApplyAutomaticOptimization}" HorizontalAlignment="Left" Margin="0,0,0,18"/>
             <TextBlock Text="Ручное отключение приложения" FontSize="20" FontWeight="SemiBold"/>
             <TextBlock Text="Доступно для сторонних пакетов, которые прошли проверку. Пакеты прошивки и приложения с системными ролями защищены." TextWrapping="Wrap" Margin="0,6,0,14"/>
             <TextBlock Text="Идентификатор пакета"/>
@@ -138,7 +144,7 @@
             <WrapPanel>
               <Button Content="Обновить журнал" Command="{Binding RefreshRecovery}"/>
               <Button Content="Восстановить выбранное" Command="{Binding RestoreChange}"/>
-              <Button Content="Восстановить последнее" Command="{Binding RestoreLatest}"/>
+              <Button Content="Откатить последнюю оптимизацию" Command="{Binding RestoreLatest}"/>
               <Button Content="Экспорт JSON" Command="{Binding ExportRecovery}"/>
               <Button Content="Импорт JSON" Command="{Binding ImportRecovery}"/>
             </WrapPanel>
@@ -164,7 +170,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
             <TextBlock Text="H1R0 Launcher" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Text="Смена HOME доступна на проверенном профиле Android TV Emulator. Штатное приложение остаётся включённым." TextWrapping="Wrap" Margin="0,6,0,10"/>
+            <TextBlock Text="Экспериментальная смена HOME доступна только на точном профиле SDK-эмулятора. При конфликте приоритетов штатный пакет временно отключается с сохранением исходного состояния. На физических ТВ отключение заблокировано." TextWrapping="Wrap" Margin="0,6,0,10"/>
             <WrapPanel>
               <Button Content="Установить H1R0 Launcher" Command="{Binding InstallBundledLauncher}"/>
               <Button Content="Установить APK…" Command="{Binding InstallExternalApk}"/>

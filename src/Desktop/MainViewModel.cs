@@ -220,6 +220,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private async Task PollAsync(CancellationToken token)
     {
         await RefreshAsync(token, false);
+        await CheckInterruptedHomeAsync(token);
         if (reconnectTarget is not { } target) return;
         var state = Devices.FirstOrDefault(x => x.Id == target.Id);
         if (state?.Ready == true) { reconnectAttempts = 0; return; }

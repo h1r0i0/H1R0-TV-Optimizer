@@ -33,9 +33,15 @@ public sealed partial class MainViewModel
     public ICommand ActivateHome => activateHome ??= new ActionCommand(_ => RunAsync(async token =>
     {
         var preview = launcherPreview!;
+        if (MessageBox.Show("На поддерживаемом SDK-эмуляторе для смены HOME может временно отключиться штатный лаунчер. Его исходное состояние сохранится для восстановления. Продолжить?",
+                "Экспериментальная смена HOME", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            Status = "Смена HOME отменена.";
+            return;
+        }
         ClearLauncherPreview();
         await CreateHomeSwitcher().ActivateAsync(preview, token);
-        LauncherSummary = $"H1R0 Launcher выбран как HOME. Штатный компонент {preview.Original} доступен для возврата.";
+        LauncherSummary = $"H1R0 Launcher выбран как HOME. Исходное состояние {preview.Original} сохранено в журнале. Используйте возврат штатного HOME.";
         Status = "Домашний экран переключён.";
     }), _ => ReadyForChange && launcherPreview is not null && SelectedDevice?.Id == launcherPreview.DeviceId);
 
@@ -54,8 +60,25 @@ public sealed partial class MainViewModel
         Status = LauncherSummary;
     }), _ => ReadyForChange);
 
-    private HomeSwitcher CreateHomeSwitcher() => new(adb!, journal, Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "H1R0", "TV Optimizer", "home"));
+    private static readonly string HomeRecoveryFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "H1R0", "TV Optimizer", "home");
+    private string? lastHomeRecoveryAttempt;
+    private async Task CheckInterruptedHomeAsync(CancellationToken token)
+    {
+        var id = SelectedDevice is { Ready: true } selected ? selected.Id : null;
+        if (id != "emulator-5554") { lastHomeRecoveryAttempt = null; return; }
+        if (lastHomeRecoveryAttempt == id || !Directory.Exists(HomeRecoveryFolder) ||
+            !Directory.EnumerateFiles(HomeRecoveryFolder, "*.json").Any()) return;
+        lastHomeRecoveryAttempt = id;
+        if (await CreateHomeSwitcher().RecoverPendingAsync(id, token))
+        {
+            ClearLauncherPreview();
+            LauncherSummary = "Незавершённая смена HOME отменена; исходный экран восстановлен.";
+            Status = LauncherSummary;
+        }
+    }
+
+    private HomeSwitcher CreateHomeSwitcher() => new(adb!, journal, HomeRecoveryFolder);
 
     private async Task InstallLauncherAsync(bool bundled, CancellationToken token)
     {

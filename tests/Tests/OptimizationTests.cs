@@ -1,4 +1,5 @@
 using H1R0.TV;
+using Microsoft.Data.Sqlite;
 
 internal static class OptimizationTests
 {
@@ -17,8 +18,61 @@ internal static class OptimizationTests
         ("Lost connection leaves pending journal and blocks the next package", TestInterrupted),
         ("Cancelled rollback is retryable after restart", TestInterruptedRestore),
         ("Stale plans and firmware changes stop all writes", TestStalePlan),
+        ("Automatic optimization uses an exact bundled profile and restores the original state", TestAutomatic),
+        ("Last optimization restores in reverse order and can resume after failure", TestGroupedRestore),
         ("Export/import is bounded and duplicate transfers are ignored", TestTransfer)
     ];
+
+    private static Task TestGroupedRestore() => WithJournal(async (path, journal) =>
+    {
+        var tv = new FakeTv();
+        var service = new OptimizationService(tv, journal);
+        foreach (var package in new[] { FixturePackage, OtherPackage })
+            await service.ApplyAsync(await service.PlanAsync("tv", package, default), default);
+        // Simulate a persisted sequence with two actions from one run.
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO optimization_steps(operation_id, run_id) SELECT id, 'test-run' FROM operations";
+            command.ExecuteNonQuery();
+        }
+        var reopened = new RecoveryJournal(path);
+        var latest = reopened.LatestOptimization(tv.Identity);
+        Check(latest.Select(entry => entry.Package.Name).SequenceEqual([OtherPackage, FixturePackage]));
+        tv.OnWrite = _ => throw new TimeoutException();
+        var recovery = new OptimizationService(tv, reopened);
+        await ThrowsAsync<TimeoutException>(() => recovery.RestoreLatestAsync("tv", tv.Identity, latest.Select(x => x.Id).ToArray(), default));
+        Check(reopened.List().Select(entry => entry.Status).SequenceEqual(["pending", "applied"]));
+        tv.OnWrite = null;
+        await recovery.RestoreLatestAsync("tv", tv.Identity, latest.Select(x => x.Id).ToArray(), default);
+        Check(reopened.List().All(entry => entry.Status == "restored"));
+    });
+
+    private static Task TestAutomatic() => WithJournal(async (_, journal) =>
+    {
+        var tv = new FakeTv(EnabledState.Enabled);
+        var service = new OptimizationService(tv, journal);
+        await ThrowsAsync<InvalidOperationException>(() => service.PlanAutomaticAsync("tv", default));
+        tv.Identity = new("Google", "sdk_google_atv64_x86_64",
+            "google/sdk_google_atv64_x86_64/emu64xa:16/BT2A.260319.001/15058170:user/dev-keys", "fixture", 10);
+        var plan = await service.PlanAutomaticAsync("tv", default);
+        Check(plan.Steps.Single().Package.Name == FixturePackage && tv.Writes.Count == 0);
+        await ThrowsAsync<InvalidOperationException>(() =>
+            service.ApplyAutomaticAsync(plan with { CatalogSha256 = new string('0', 64) }, default));
+        tv.HardwareRevision = "changed";
+        await ThrowsAsync<InvalidOperationException>(() => service.ApplyAutomaticAsync(plan, default));
+        Check(journal.List().Count == 0 && tv.Writes.Count == 0);
+        tv.HardwareRevision = null;
+        await service.ApplyAutomaticAsync(plan, default);
+        Check((await service.PlanAutomaticAsync("tv", default)).Steps.Count == 0);
+        var changes = journal.LatestOptimization(tv.Identity);
+        var entryId = changes.Single().Id;
+        await ThrowsAsync<InvalidOperationException>(() => service.RestoreLatestAsync("tv", tv.Identity, [entryId + 1], default));
+        await service.RestoreLatestAsync("tv", tv.Identity, [entryId], default);
+        Check(journal.LatestOptimization(tv.Identity).Count == 0);
+        Check(tv.Writes.SequenceEqual([EnabledState.DisabledUser, EnabledState.Enabled]));
+    });
 
     private static Task TestProtection()
     {
@@ -175,7 +229,12 @@ internal static class OptimizationTests
         public TvIdentity Identity { get; set; } = new("H1R0", "Virtual TV", "test/fingerprint", "tv-serial", 10);
         public List<EnabledState> Writes { get; } = [];
         public Action<EnabledState>? OnWrite { get; set; }
+        public string? HardwareRevision { get; set; }
         public Task<TvIdentity> IdentifyAsync(string id, CancellationToken token) => Task.FromResult(Identity);
+        public Task<string?> HardwareRevisionAsync(string id, CancellationToken token) => Task.FromResult(HardwareRevision);
+        public Task<IReadOnlySet<string>> EnabledThirdPartyAsync(string id, int userId, CancellationToken token) =>
+            Task.FromResult<IReadOnlySet<string>>(states.Where(pair => pair.Value != EnabledState.DisabledUser)
+                .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal));
         public Task<PackageState> InspectAsync(string id, TvIdentity identity, string package, CancellationToken token)
         {
             var state = states.GetValueOrDefault(package);

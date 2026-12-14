@@ -59,10 +59,6 @@ while (( SECONDS < deadline )); do
             # Keep the disposable test TV awake while inspecting actual D-pad focus.
             "$adb" -s "$serial" shell svc power stayon true
             "$adb" -s "$serial" shell input keyevent KEYCODE_WAKEUP
-            if [[ "${H1R0_HOME_ISOLATION_LAB:-0}" == 1 ]]; then
-                bash scripts/Probe-StockHomeIsolation.sh "$adb" "$serial" "$fixture/H1R0-Launcher.apk"
-                exit 0
-            fi
             if [[ "${H1R0_HOME_PROBE:-0}" == 1 ]]; then
                 bash scripts/Probe-AndroidTvHome.sh "$adb" "$serial" "$fixture/H1R0-Launcher.apk"
                 exit 0

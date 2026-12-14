@@ -2,13 +2,14 @@ param(
     [string]$Dotnet = 'dotnet',
     [Parameter(Mandatory)][string]$Inno,
     [Parameter(Mandatory)][string]$SbomTool,
-    [string]$LauncherApk
+    [string]$LauncherApk,
+    [string]$OutputRoot
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root 'src/Desktop/Desktop.csproj'
 $version = '0.5.0-beta'
-$artifacts = Join-Path $root 'artifacts'
+$artifacts = if ($OutputRoot) { [IO.Path]::GetFullPath($OutputRoot) } else { Join-Path $root 'artifacts' }
 $stage = Join-Path $artifacts ('stage-' + [guid]::NewGuid().ToString('N'))
 $release = Join-Path $artifacts ('H1R0-TV-Optimizer-' + $version)
 $payload = Join-Path $stage 'payload'

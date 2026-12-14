@@ -43,6 +43,7 @@ internal static class FirmwareProfileTests
             Reject<InvalidDataException>(Sample.Replace("\"schema\":1", "\"schema\":2"));
             Reject<ArgumentException>(Sample.Replace("example.tv", "example.tv;reboot"));
             Reject<InvalidDataException>(Sample.Replace("[]", "[\"example.tv\"]"));
+            Reject<InvalidDataException>(Sample.Replace("\"low\"", "\"high\",\"verifiedForOptimization\":true"));
             return Task.CompletedTask;
         }),
         ("Profile reviews never label system packages as manual candidates", () =>
@@ -53,6 +54,14 @@ internal static class FirmwareProfileTests
             Check(FirmwareProfiles.Review(profile, []).Single().Status == "Пакет отсутствует в отчёте");
             Check(catalog.Sha256.Length == 64 && catalog.Sha256 != Parse(Sample + " ").Sha256);
             return Task.CompletedTask;
+        }),
+        ("Real TV observations match the reported model and stay outside executable profiles", async () =>
+        {
+            var notes = FirmwareObservations.ForModel("tcl", "43P735");
+            Check(notes.Any(note => note.Package == "com.tcl.bi"));
+            Check(FirmwareObservations.ForModel("TCL", "50P735").Count == 0);
+            var bundled = await FirmwareProfiles.LoadBundledAsync(default);
+            Check(bundled.Match(new("TCL", "43P735", "arbitrary", "test", 0), null) is null);
         })
     ];
 

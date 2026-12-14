@@ -53,8 +53,11 @@ public sealed class AndroidDiagnostics(AdbClient adb) : IDeviceDiagnostics
         var memory = await Read("cat", "/proc/meminfo");
         sections.Add(new("ОЗУ всего", Memory(memory, "MemTotal")));
         sections.Add(new("ОЗУ доступно", Memory(memory, "MemAvailable")));
-        sections.Add(new("Накопитель /data", await Read("df", "-k", "/data")));
-        sections.Add(new("Нагрузка CPU и процессы", await Read("top", "-b", "-n", "1")));
+        var storage = await Read("df", "-k", "/data");
+        sections.Add(new("Свободно на /data", PerformanceSampler.ParseStorage(storage) is { } free ? $"{free:N0} МиБ" : null));
+        sections.Add(new("Накопитель /data", storage));
+        var top = await Read("top", "-b", "-n", "1");
+        sections.Add(new("Нагрузка CPU и процессы", top));
         sections.Add(new("Сетевые интерфейсы", await Read("ip", "-brief", "address") ?? await Read("ip", "address")));
         var thermal = await Read("dumpsys", "thermalservice");
         sections.Add(new("Температурные датчики", thermal is null ? null :
@@ -68,6 +71,9 @@ public sealed class AndroidDiagnostics(AdbClient adb) : IDeviceDiagnostics
             Regex.IsMatch(x, @"\A[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+\z") &&
             !x.EndsWith("ResolverActivity", StringComparison.Ordinal))));
         var errors = await Read("logcat", "-d", "-t", "100", "*:E");
+        var bootReason = await Read("getprop", "sys.boot.reason");
+        sections.Add(new("Причина загрузки по данным Android", bootReason));
+        sections.Add(new("Признаки зависаний и перезагрузок", ExplainFailures(errors, bootReason)));
         sections.Add(new("Системные ошибки · последние 100 записей буфера",
             errors is null ? null : NonEmpty(string.Join(Environment.NewLine,
                 AdbClient.Lines(errors).Where(x => !x.StartsWith("--------- beginning of")))) ?? "Ошибок в выборке нет"));
@@ -96,6 +102,29 @@ public sealed class AndroidDiagnostics(AdbClient adb) : IDeviceDiagnostics
     }
 
     private static string? NonEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
+    internal static string? ExplainFailures(string? log, string? bootReason)
+    {
+        var signals = new List<string>();
+        switch (bootReason?.Split(',', 2)[0].ToLowerInvariant())
+        {
+            case "watchdog":
+                signals.Add("Android указал срабатывание watchdog при загрузке.");
+                break;
+            case "kernel_panic":
+                signals.Add("Android указал аварийную остановку ядра при загрузке.");
+                break;
+        }
+        var lines = AdbClient.Lines(log ?? "");
+        var anr = lines.Count(line => line.Contains("ActivityManager:", StringComparison.Ordinal) &&
+            line.Contains("ANR in ", StringComparison.Ordinal));
+        if (anr > 0) signals.Add($"ActivityManager сообщил об отсутствии ответа приложений. Строк в выборке: {anr}.");
+        if (lines.Any(line => line.Contains("WATCHDOG KILLING SYSTEM PROCESS", StringComparison.Ordinal)))
+            signals.Add("В журнале есть сообщение watchdog об остановке системного процесса.");
+        if (signals.Count > 0)
+            return string.Join(Environment.NewLine, signals) + "\nПервопричину нужно уточнить по журналу и обстоятельствам сбоя.";
+        return log is null ? null : "В доступной выборке нет распознанных признаков ANR или watchdog.";
+    }
 
     private static HashSet<string> ParsePackages(string? raw) => raw is null ? [] :
         AdbClient.Lines(raw).Where(line => Regex.IsMatch(line, @"\Apackage:[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\z"))
