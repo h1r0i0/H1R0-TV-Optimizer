@@ -7,6 +7,11 @@ export XDG_RUNTIME_DIR="$fixture/runtime"
 export WAYLAND_DISPLAY=wayland-h1r0
 install -d -m 700 "$XDG_RUNTIME_DIR"
 
+if ! modinfo binder_linux >/dev/null 2>&1; then
+    # The Jammy runner can omit optional modules for its running Azure kernel.
+    sudo apt-get update -qq
+    sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+fi
 sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
 curl --fail --silent --show-error --proto '=https' https://repo.waydro.id/waydroid.gpg -o "$fixture/waydroid.gpg"
 sudo install -m 0644 "$fixture/waydroid.gpg" /usr/share/keyrings/waydroid.gpg
