@@ -268,6 +268,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         Notify(nameof(Sections));
         Notify(nameof(FilteredPackages));
         Notify(nameof(ReportOwner));
+        Notify(nameof(AiPreview));
+        Notify(nameof(PackageExplanation));
+        AiResult = "";
     }
 
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)

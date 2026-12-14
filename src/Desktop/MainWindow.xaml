@@ -92,6 +92,30 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
+      <TabItem Header="AI Diagnostics">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <TextBlock Text="Адрес провайдера Chat Completions"/>
+            <TextBox Text="{Binding AiEndpoint, UpdateSourceTrigger=PropertyChanged}" MaxLength="512"
+                     AutomationProperties.Name="HTTPS-адрес провайдера"/>
+            <TextBlock Text="Модель" Margin="0,6,0,0"/>
+            <TextBox Text="{Binding AiModel, UpdateSourceTrigger=PropertyChanged}" MaxLength="128"
+                     AutomationProperties.Name="Идентификатор модели"/>
+            <TextBlock Text="Ключ провайдера (если нужен)" Margin="0,6,0,0"/>
+            <PasswordBox x:Name="AiKey" MaxLength="4096" AutomationProperties.Name="Ключ провайдера"/>
+            <TextBlock Text="Признаки для отправки" Margin="0,10,0,3" FontWeight="SemiBold"/>
+            <TextBox Text="{Binding AiPreview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"/>
+            <Button Content="Проверить и отправить" Command="{Binding AnalyzeAi}"
+                    CommandParameter="{Binding ElementName=AiKey}" HorizontalAlignment="Left"/>
+            <TextBox Text="{Binding AiResult, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                     AutomationProperties.Name="Ответ провайдера" Margin="0,8,0,0"/>
+            <TextBlock Text="Справка о пакете на этом ТВ" Margin="0,10,0,3" FontWeight="SemiBold"/>
+            <TextBox Text="{Binding PackageLookup, UpdateSourceTrigger=PropertyChanged}" MaxLength="255"
+                     AutomationProperties.Name="Идентификатор пакета для локальной справки"/>
+            <TextBox Text="{Binding PackageExplanation, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="Производительность">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
