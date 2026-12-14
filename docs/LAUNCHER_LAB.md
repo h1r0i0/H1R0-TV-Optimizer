@@ -220,3 +220,11 @@ suppresses optional wallpapers for the current Activity instance. Pure
 Java tests cover page bounds and bitmap limits. These are design limits,
 not measured total PSS or proof of operation on all TV models. Physical
 MDZ-22-AB RAM/latency tests and legacy APK compatibility remain open.
+
+Standard emulator CI now logs three-sample median process PSS in MiB while
+the launcher is foreground and after returning to native HOME. Missing,
+ambiguous, zero or timed-out samples are reported as unavailable. This is
+observational, not a hard RAM gate or a device-wide free-memory metric.
+Use identical AVD/image, app inventory, resolution and phase for future
+comparisons. No physical RAM measurements yet. Preserve this test hunk
+when merging Codex's capability entrypoint in Program.cs.

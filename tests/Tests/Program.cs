@@ -67,6 +67,7 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
         Check(initialState is 0 or 1);
         if (mode == "standard")
         {
+            await ReportLauncherMemory(transport, serial, "foreground", token);
             // This exact image prefers the stock HOME. A production build
             // must refuse isolation before writing a recovery record.
             var roleBefore = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "role"], token);
@@ -95,6 +96,7 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
                 await Task.Delay(750, token);
             }
             Check(stockVisible);
+            await ReportLauncherMemory(transport, serial, "background after native HOME", token);
             Console.WriteLine("PASS standard Android TV build: stock priority refusal, untouched role/package, native HOME key, no recovery record");
             return 0;
         }
@@ -206,6 +208,15 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
 
 var cases = new (string Name, Func<Task> Run)[]
 {
+    ("Launcher memory measurement requires a unique positive TOTAL PSS", () =>
+    {
+        Check(ParseLauncherPss("  TOTAL PSS: 24576 TOTAL RSS: 42000") == 24576);
+        Check(ParseLauncherPss("TOTAL PSS: 0") is null);
+        Check(ParseLauncherPss("TOTAL RSS: 42000") is null);
+        Check(ParseLauncherPss("TOTAL PSS: 100\nTOTAL PSS: 200") is null);
+        Check(ParseLauncherPss("No process found for package") is null);
+        return Task.CompletedTask;
+    }),
     ("Standard Core build excludes the stock HOME isolation experiment", () =>
     {
         Check(!HomeSwitcher.IsolationLabEnabled);
@@ -513,6 +524,35 @@ foreach (var (name, run) in cases)
 }
 Console.WriteLine($"{cases.Length - failures}/{cases.Length} passed");
 return failures == 0 ? 0 : 1;
+
+static long? ParseLauncherPss(string output)
+{
+    var matches = System.Text.RegularExpressions.Regex.Matches(output,
+        @"(?m)^[ \t]*TOTAL PSS:[ \t]+([0-9]+)(?:[ \t]+[^\r\n]*)?\r?$");
+    return matches.Count == 1 && long.TryParse(matches[0].Groups[1].Value,
+        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long value)
+        && value > 0 ? value : null;
+}
+
+static async Task ReportLauncherMemory(IAdbTransport adb, string id, string phase, CancellationToken token)
+{
+    var values = new List<double>();
+    for (int i = 0; i < 3; i++)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(1), token);
+        try
+        {
+            var result = await adb.RunAsync(["-s", id, "shell", "dumpsys", "meminfo", "-s", HomeSwitcher.LauncherPackage], token);
+            if (result.Success && ParseLauncherPss(result.Output) is long kib) values.Add(kib / 1024d);
+        }
+        catch (TimeoutException) { }
+    }
+    var median = PerformanceSampler.Median(values);
+    // Missing process or inaccessible metric is unknown, not zero memory.
+    Console.WriteLine(median is double mib
+        ? $"H1R0 RAM PSS {phase}: {mib:F2} MiB median (3 samples)"
+        : $"H1R0 RAM PSS {phase}: unavailable ({values.Count}/3 samples)");
+}
 
 static async Task VerifyLauncherNavigation(IAdbTransport adb, string id, int user, CancellationToken token)
 {
