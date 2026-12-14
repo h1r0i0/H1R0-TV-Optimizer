@@ -62,3 +62,7 @@
 - Контроль адресации при работе с несколькими устройствами, тайм-аут, отмена и повторное подключение в текущем сеансе.
 - SQLite для настроек ADB. Автоматические тесты транспорта, диагностики и локального хранения.
 - Сценарии упаковки portable и установки без повышения прав, SBOM, SHA-256 и GitHub Actions.
+
+## Adaptive Android capability discovery (development)
+
+- Added a read-only, transport-pinned capability snapshot with CMD/PM HOME resolver fallback, command syntax evidence, role and Private DNS reads. Unknown values stay unknown; no new mutation permissions or firmware support claims. Added fake-ADB tests for Android 9/12-style output, firmware changes and ambiguous responses.
