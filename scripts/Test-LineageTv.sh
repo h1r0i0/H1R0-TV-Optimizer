@@ -30,6 +30,7 @@ sudo qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware" \
     -drive "if=pflash,format=raw,unit=1,file=$work/vars.fd" \
     -cdrom "$iso" -boot d -display none -vga "$graphics" \
+    -device qemu-xhci -device usb-kbd \
     -nic user,restrict=on,model=e1000,hostfwd=tcp:127.0.0.1:15555-:5555 \
     -monitor "unix:$work/monitor,server=on,wait=off" -serial "file:$work/serial.log" &
 vm=$!
@@ -61,10 +62,17 @@ sleep 70
 monitor "screendump $work/ready.ppm"
 screen_text ready.ppm
 if tesseract ready.ppm stdout --psm 11 2>/dev/null | grep -qi 'Searching for accessories'; then
-    monitor 'sendkey esc'
+    # Keyboard shortcuts documented for the first boot of this distribution.
+    monitor 'sendkey f10'
     sleep 4
     monitor "screendump $work/after-back.ppm"
     screen_text after-back.ppm
+    if tesseract after-back.ppm stdout --psm 11 2>/dev/null | grep -qi 'Searching for accessories'; then
+        monitor 'sendkey meta_l-f11'
+        sleep 4
+        monitor "screendump $work/after-f11.ppm"
+        screen_text after-f11.ppm
+    fi
 fi
 monitor 'sendkey meta_l-i'
 sleep 4
