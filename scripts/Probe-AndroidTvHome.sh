@@ -62,6 +62,9 @@ wait_until_visible() {
 }
 
 press_home_and_verify() {
+    # Leave HOME before pressing the key so an already visible activity cannot pass.
+    shell am start -W --user "$user" -a android.settings.SETTINGS >/dev/null || return 1
+    if home_is_visible "$1"; then return 1; fi
     shell input keyevent KEYCODE_HOME
     wait_until_visible "$1"
 }
