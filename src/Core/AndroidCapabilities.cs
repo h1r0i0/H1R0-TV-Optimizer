@@ -1,0 +1,220 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace H1R0.TV;
+
+// Evidence describes a read-only probe, NOT authority to change a TV.
+// Advertised syntax must never be treated as a successful write test.
+public enum CapabilityEvidence { Unknown, AdvertisedOnly, ObservedRead }
+public enum HomeResolverMethod { Unknown, CmdPackage, Pm }
+public sealed record AndroidCapability(string Name, CapabilityEvidence Evidence);
+public sealed record AndroidReadRoute(string Feature, string Method);
+public sealed record AndroidCapabilitySnapshot(string? Manufacturer, string? Model, string? Fingerprint,
+    int? Sdk, int? UserId, bool IdentityObserved, HomeResolverMethod HomeResolver, string? ResolvedHome,
+    IReadOnlyList<AndroidCapability> Capabilities)
+{
+    public string? AndroidVersion { get; init; }
+    public string? BuildDisplay { get; init; }
+    public string? ProductDevice { get; init; }
+    public string? ProductName { get; init; }
+    public string? HardwareRevision { get; init; }
+    public IReadOnlyList<AndroidReadRoute> Routes { get; init; } = [];
+    public CapabilityEvidence EvidenceFor(string name) =>
+        Capabilities.FirstOrDefault(x => x.Name == name)?.Evidence ?? CapabilityEvidence.Unknown;
+}
+
+// No mutation commands, automatic authorization, persistent cache or serial
+// fallback. Re-run after reconnect/update before consuming the information.
+public sealed class AndroidCapabilities(AdbClient adb)
+{
+    public async Task<AndroidCapabilitySnapshot> CollectAsync(Device selected, CancellationToken token)
+    {
+        if (!selected.Ready) throw new InvalidOperationException("Сначала авторизуйте ADB на выбранном устройстве.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromMinutes(2));
+        token = deadline.Token;
+        var (pinned, transportId) = await adb.PinAsync(selected.Id, token);
+        async Task<string?> Read(params string[] args)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var response = await pinned.ReadAsync(selected.Id, token, args);
+                var output = response.Output.Trim();
+                if (!response.Success || output.Length == 0 || output.Length > 512 * 1024 ||
+                    AdbClient.Lines(output).Any(line => line.StartsWith("Error:", StringComparison.OrdinalIgnoreCase) ||
+                        line.StartsWith("Permission Denial", StringComparison.OrdinalIgnoreCase) ||
+                        line.StartsWith("Permission denied", StringComparison.OrdinalIgnoreCase) ||
+                        line.StartsWith("Unknown command", StringComparison.OrdinalIgnoreCase) ||
+                        line.StartsWith("Can't find service", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains("SecurityException", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains(": Permission denied", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains(": not found", StringComparison.OrdinalIgnoreCase)))
+                    return null;
+                return output;
+            }
+            catch (TimeoutException) { return null; }
+        }
+
+        var manufacturer = await Read("getprop", "ro.product.manufacturer");
+        var model = await Read("getprop", "ro.product.model");
+        var fingerprint = await Read("getprop", "ro.build.fingerprint");
+        var hardwareSerial = await Read("getprop", "ro.serialno");
+        var sdk = ParseNumber(await Read("getprop", "ro.build.version.sdk"), 1);
+        var androidVersion = await Read("getprop", "ro.build.version.release");
+        var buildDisplay = await Read("getprop", "ro.build.display.id");
+        var productDevice = await Read("getprop", "ro.product.device");
+        var productName = await Read("getprop", "ro.product.name");
+        var hardwareRevision = await Read("getprop", "ro.boot.hardware.revision");
+        var result = new List<AndroidCapability>();
+        var routes = new List<AndroidReadRoute>();
+        void Add(string name, bool observed, bool advertised = false) =>
+            result.Add(new(name, observed ? CapabilityEvidence.ObservedRead :
+                advertised ? CapabilityEvidence.AdvertisedOnly : CapabilityEvidence.Unknown));
+
+        async Task<string?> Probe(string feature, Func<string, bool> accepts, params string[][] methods)
+        {
+            foreach (var args in methods)
+            {
+                var output = await Read(args);
+                if (output is not null && accepts(output))
+                {
+                    routes.Add(new(feature, string.Join(" ", args)));
+                    Add(feature, true);
+                    return output;
+                }
+            }
+            Add(feature, false);
+            return null;
+        }
+
+        var rawUser = await Probe("current-user", value => ParseCurrentUser(value) is not null,
+            ["am", "get-current-user"], ["cmd", "activity", "get-current-user"],
+            ["dumpsys", "activity", "users"]);
+        var user = ParseCurrentUser(rawUser);
+        var features = await Probe("package-features", value => AdbClient.Lines(value).Any(x => x.StartsWith("feature:")),
+            ["pm", "list", "features"], ["cmd", "package", "list", "features"]);
+        Add("android-tv", features is not null && AdbClient.Lines(features).Any(x =>
+            x is "feature:android.software.leanback" or "feature:android.software.leanback_only" or "feature:android.hardware.type.television"));
+        string? home = null;
+        var method = HomeResolverMethod.Unknown;
+        if (user is int userId)
+        {
+            var userText = userId.ToString(CultureInfo.InvariantCulture);
+            await Probe("package-inventory", value => AdbClient.Lines(value).All(x =>
+                Regex.IsMatch(x, @"\Apackage:[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\z")),
+                ["pm", "list", "packages", "--user", userText],
+                ["cmd", "package", "list", "packages", "--user", userText]);
+            var args = new[] { "resolve-activity", "--brief", "--user", userText,
+                "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME" };
+            home = ParseResolvedHome(await Read(["cmd", "package", .. args]));
+            if (home is not null) method = HomeResolverMethod.CmdPackage;
+            else
+            {
+                home = ParseResolvedHome(await Read(["pm", .. args]));
+                if (home is not null) method = HomeResolverMethod.Pm;
+            }
+        }
+        else Add("package-inventory", false);
+        Add("home-resolver", home is not null);
+
+        var cmdHelp = await Read("cmd", "package", "help");
+        var pmHelp = await Read("pm", "help");
+        Add("package-disable-syntax", false, Advertises(cmdHelp, "disable-user") || Advertises(pmHelp, "disable-user"));
+        Add("package-default-state-syntax", false, Advertises(cmdHelp, "default-state") || Advertises(pmHelp, "default-state"));
+        Add("home-selection-syntax", false, Advertises(cmdHelp, "set-home-activity") || Advertises(pmHelp, "set-home-activity"));
+        var roleHelp = await Read("cmd", "role", "help");
+        var roles = user is not null ? await Read("dumpsys", "role") : null;
+        Add("home-role-read", roles is not null && user is int roleUser &&
+            ParseHomeRole(roles, roleUser) is not null);
+        Add("home-role-selection-syntax", false, Advertises(roleHelp, "add-role-holder"));
+
+        var privateDns = await Read("settings", "get", "global", "private_dns_mode");
+        Add("private-dns-mode-read", privateDns is "off" or "opportunistic" or "hostname");
+        await Probe("network-interfaces", HasInterfaceRows, ["ip", "-brief", "address"], ["ip", "address"], ["netcfg"]);
+        await Probe("network-ipv4-routes", HasRouteRows, ["ip", "-4", "route", "show"], ["ip", "route"]);
+        await Probe("network-ipv6-routes", HasRouteRows, ["ip", "-6", "route", "show"]);
+        await Probe("memory", value => Regex.IsMatch(value, @"(?m)^MemTotal:\s+[1-9]\d*\s+kB\b"),
+            ["cat", "/proc/meminfo"]);
+        await Probe("storage", value => PerformanceSampler.ParseStorage(value) is not null,
+            ["df", "-k", "/data"], ["df", "/data"]);
+        await Probe("cpu", value => Regex.IsMatch(value, @"(?m)^cpu[ \t]+\d+[ \t]+\d+"),
+            ["cat", "/proc/stat"]);
+        await Probe("processes", value => Regex.IsMatch(value, @"(?m)^\s*(?:\S+\s+)*PID\s+\S+"),
+            ["ps", "-A"], ["ps"]);
+        await Probe("thermal", value => value.Contains("Temperature{", StringComparison.Ordinal),
+            ["dumpsys", "thermalservice"], ["dumpsys", "hardware_properties"]);
+        await Probe("system-log", value => Regex.IsMatch(value, @"(?m)^\s*(?:--------- beginning of \w+|\d\d-\d\d \d\d:\d\d:\d\d)"),
+            ["logcat", "-d", "-t", "1"]);
+
+        // A missing value does not prove a feature is unsupported. Incomplete
+        // identity may be displayed as research, never reused for mutations.
+        var finalFingerprint = await Read("getprop", "ro.build.fingerprint");
+        var finalSerial = await Read("getprop", "ro.serialno");
+        var userRoute = routes.FirstOrDefault(x => x.Feature == "current-user");
+        var finalUser = userRoute is null ? null : ParseCurrentUser(await Read(userRoute.Method.Split(' ')));
+        var (_, finalTransportId) = await adb.PinAsync(selected.Id, token);
+        if (transportId != finalTransportId || fingerprint != finalFingerprint || hardwareSerial != finalSerial || user != finalUser)
+            throw new InvalidOperationException("Устройство или пользователь изменились во время проверки. Повторите диагностику.");
+        bool identityObserved = manufacturer is not null && model is not null && fingerprint is not null &&
+            hardwareSerial is not (null or "unknown") && user is not null;
+        return new(manufacturer, model, fingerprint, sdk, user, identityObserved, method, home, result.AsReadOnly())
+        {
+            AndroidVersion = androidVersion, BuildDisplay = buildDisplay, ProductDevice = productDevice,
+            ProductName = productName, HardwareRevision = hardwareRevision, Routes = routes.AsReadOnly()
+        };
+    }
+
+    internal static int? ParseCurrentUser(string? output)
+    {
+        if (ParseNumber(output, 0) is int direct) return direct;
+        if (output is null) return null;
+        var matches = Regex.Matches(output, @"(?m)^[ \t]*(?:mCurrentUser(?:Id)?=|Current user:\s*)(\d+)[ \t]*\r?$");
+        return matches.Count == 1 ? ParseNumber(matches[0].Groups[1].Value, 0) : null;
+    }
+
+    private static bool HasInterfaceRows(string value) => Regex.IsMatch(value,
+        @"(?m)^(?:\d+:\s+[\w.@-]+:|[\w.@-]+\s+(?:UP|DOWN|UNKNOWN|DORMANT|LOWERLAYERDOWN)\b)");
+
+    private static bool HasRouteRows(string value) => Regex.IsMatch(value,
+        @"(?m)^(?:default|[0-9a-fA-F:.]+(?:/\d+)?)[ \t]+(?:via|dev|from|proto|src)\b");
+
+    internal static int? ParseNumber(string? value, int minimum) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&
+        number >= minimum ? number : null;
+
+    internal static bool Advertises(string? help, string command) => help is not null &&
+        AdbClient.Lines(help).Any(line => line == command ||
+            line.StartsWith(command + " ", StringComparison.Ordinal) ||
+            line.StartsWith(command + "\t", StringComparison.Ordinal));
+
+    internal static string? ParseResolvedHome(string? output)
+    {
+        if (output is null) return null;
+        var components = AdbClient.Lines(output)
+            .Select(line => HomeSwitcher.TryNormalize(line, out var component) ? component : null)
+            .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        return components is [var home] && !home.EndsWith("ResolverActivity", StringComparison.Ordinal)
+            ? home : null;
+    }
+    internal static string? ParseHomeRole(string output, int user)
+    {
+        var sections = Regex.Split(output, @"(?m)^[ \t]*user_states=\{[ \t]*\r?$").Skip(1)
+            .Where(section => Regex.IsMatch(section,
+                @"(?m)^[ \t]*user_id=" + user.ToString(CultureInfo.InvariantCulture) + @"[ \t]*\r?$")).ToArray();
+        if (sections.Length != 1) return null;
+        var role = Regex.Matches(sections[0],
+            @"(?m)^[ \t]*name=android\.app\.role\.HOME[ \t]*\r?\n(?<body>(?:(?![ \t]*[{}][ \t]*\r?$)[^\r\n]*\r?\n)*)[ \t]*\}[ \t]*\r?$");
+        if (role.Count != 1) return null;
+        var body = AdbClient.Lines(role[0].Groups["body"].Value);
+        if (body.Count(x => x is "fallback_enabled=true" or "fallback_enabled=false") != 1 ||
+            body.Any(x => !x.StartsWith("holders=", StringComparison.Ordinal) &&
+                x is not ("fallback_enabled=true" or "fallback_enabled=false")))
+            return null;
+        var holders = body.Where(x => x.StartsWith("holders=", StringComparison.Ordinal)).ToArray();
+        if (holders.Length == 0) return "";
+        if (holders.Length != 1) return null;
+        var package = holders[0]["holders=".Length..];
+        return Regex.IsMatch(package, @"\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\z") ? package : null;
+    }
+}

@@ -1,5 +1,23 @@
 using H1R0.TV;
 
+if (args is ["--android-capabilities", var capabilityAdb, var capabilitySerial, var expectedSdk])
+{
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+    var client = new AdbClient(new AdbProcess(capabilityAdb));
+    var selected = (await client.DevicesAsync(deadline.Token)).Single(x => x.Id == capabilitySerial && x.Ready);
+    var snapshot = await new AndroidCapabilities(client).CollectAsync(selected, deadline.Token);
+    Console.WriteLine($"Android {snapshot.AndroidVersion}, SDK {snapshot.Sdk}, {snapshot.ProductDevice}, HOME: {snapshot.HomeResolver}");
+    foreach (var capability in snapshot.Capabilities)
+        Console.WriteLine($"{capability.Name}: {capability.Evidence}");
+    foreach (var route in snapshot.Routes)
+        Console.WriteLine($"{route.Feature}: {route.Method}");
+    Check(snapshot.IdentityObserved && snapshot.Sdk == int.Parse(expectedSdk));
+    foreach (var feature in new[] { "android-tv", "current-user", "package-inventory", "network-interfaces", "memory", "storage", "processes" })
+        Check(snapshot.EvidenceFor(feature) == CapabilityEvidence.ObservedRead);
+    Console.WriteLine("PASS official TV image: read-only capability discovery");
+    return 0;
+}
+
 if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
 {
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(6));
@@ -261,7 +279,7 @@ var cases = new (string Name, Func<Task> Run)[]
 };
 
 cases = cases.Concat(OptimizationTests.Cases).Concat(FirmwareProfileTests.Cases).Concat(DnsFilteringTests.Cases)
-    .Concat(AiDiagnosticTests.Cases).ToArray();
+    .Concat(AiDiagnosticTests.Cases).Concat(AndroidCapabilityTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var (name, run) in cases)

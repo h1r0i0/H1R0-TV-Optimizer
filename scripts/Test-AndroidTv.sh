@@ -52,6 +52,12 @@ while (( SECONDS < deadline )); do
             # A TV integration test must not use the generic portrait AVD hardware.
             "$adb" -s "$serial" shell wm size
             "$adb" -s "$serial" shell wm density
+            if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
+                sdk_version="${image#*;android-}"
+                dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-capabilities \
+                    "$adb" "$serial" "${sdk_version%%;*}"
+                exit 0
+            fi
             fixture=$(mktemp -d)
             export H1R0_LAUNCHER_KEY_PASSWORD="$(tr -d '-' < /proc/sys/kernel/random/uuid)"
             pwsh -NoProfile -File scripts/Build-Launcher.ps1 -Output "$fixture/H1R0-Launcher.apk" -Keystore "$fixture/launcher.keystore"
