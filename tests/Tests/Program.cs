@@ -43,6 +43,15 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
         Console.WriteLine("PASS Android TV Emulator: package guard, reversible disable and exact rollback");
         var home = new HomeSwitcher(client, journal, Path.Combine(folder, "homes"));
         await home.InstallAsync(serial, launcherApk, token);
+        var nativeHomeBefore = await transport.RunAsync(["-s", serial, "shell", "cmd", "package", "resolve-activity",
+            "--brief", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], token);
+        await home.OpenAppAsync(serial, launcherApk, token);
+        var nativeHomeAfter = await transport.RunAsync(["-s", serial, "shell", "cmd", "package", "resolve-activity",
+            "--brief", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], token);
+        Check(nativeHomeBefore.Success && nativeHomeAfter.Success && nativeHomeBefore.Output == nativeHomeAfter.Output);
+        Check(!Directory.Exists(Path.Combine(folder, "homes")) ||
+            !Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Any());
+        Console.WriteLine("PASS Android TV Emulator: ordinary H1R0 app launch preserves native HOME");
         var trial = await home.PreviewAsync(serial, launcherApk, token);
         await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
         var stockPackage = trial.Original.Split('/')[0];
@@ -270,6 +279,15 @@ var cases = new (string Name, Func<Task> Run)[]
         HomeSwitcher.VerifyHomePriorities(candidates.Replace("priority=2", "priority=0"), stock, HomeSwitcher.LauncherComponent);
     }),
 
+    ("Foreground verification rejects ambiguous resumed activities and reports system dialog", () =>
+    {
+        const string dialog = "topResumedActivity=ActivityRecord{123 u0 com.google.android.tvlauncher/.dialog.ShowDialogsActivity t11}";
+        const string own = "mResumedActivity=ActivityRecord{456 u0 org.h1r0.tv.launcher/.HomeActivity t12}";
+        Check(HomeSwitcher.ForegroundComponents(dialog, 0).SequenceEqual(["com.google.android.tvlauncher/.dialog.ShowDialogsActivity"]));
+        Check(!HomeSwitcher.ForegroundMatches(dialog + "\n" + own, 0, HomeSwitcher.LauncherComponent));
+        Check(HomeSwitcher.ForegroundMatches(own + "\n" + own, 0, HomeSwitcher.LauncherComponent));
+        return Task.CompletedTask;
+    }),
     ("HOME component parsing enforces shell-safe canonical names and exact foreground user", () =>
     {
         Check(HomeSwitcher.TryNormalize("org.h1r0.tv.launcher/org.h1r0.tv.launcher.HomeActivity", out var home));

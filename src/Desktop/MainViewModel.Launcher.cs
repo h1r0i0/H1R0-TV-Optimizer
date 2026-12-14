@@ -13,11 +13,21 @@ public sealed partial class MainViewModel
 
     public string LauncherSummary { get => launcherSummary; private set => Set(ref launcherSummary, value); }
 
-    private ICommand? installBundled, installExternal, previewHome, activateHome, restoreHome;
+    private ICommand? installBundled, installExternal, openLauncherApp, previewHome, activateHome, restoreHome;
     public ICommand InstallBundledLauncher => installBundled ??= new ActionCommand(
         _ => RunAsync(token => InstallLauncherAsync(bundled: true, token)), _ => ReadyForChange && File.Exists(BundledLauncher));
     public ICommand InstallExternalApk => installExternal ??= new ActionCommand(
         _ => RunAsync(token => InstallLauncherAsync(bundled: false, token)), _ => ReadyForChange);
+    public ICommand OpenLauncherApp => openLauncherApp ??= new ActionCommand(_ => RunAsync(async token =>
+    {
+        ClearLauncherPreview();
+        var id = SelectedDevice!.Id;
+        await CreateHomeSwitcher().OpenAppAsync(id, BundledLauncher, token);
+        if (SelectedDevice?.Id != id) throw new InvalidOperationException("Выбор устройства изменился.");
+        LauncherSummary = "H1R0 Launcher открыт как обычное приложение. Штатный HOME не менялся. Для возврата нажмите HOME на пульте.";
+        Status = "Обычный запуск подтверждён через ADB.";
+    }), _ => ReadyForChange && File.Exists(BundledLauncher));
+
     public ICommand PreviewHome => previewHome ??= new ActionCommand(_ => RunAsync(async token =>
     {
         ClearLauncherPreview();

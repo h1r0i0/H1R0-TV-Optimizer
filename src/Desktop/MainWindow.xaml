@@ -124,6 +124,33 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
+      <TabItem Header="Реклама и данные">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <Button Content="Собрать диагностику" Command="{Binding Diagnose}" HorizontalAlignment="Left"/>
+            <TextBlock Text="{Binding PrivacySummary}" TextWrapping="Wrap" Margin="0,6,0,8"/>
+            <TextBlock Text="{Binding DnsPreview}" TextWrapping="Wrap"/>
+            <Button Content="Подготовить фильтрацию DNS" Command="{Binding PrepareDns}" HorizontalAlignment="Left"/>
+            <TextBlock Text="Проверка и подтверждение сетевого изменения доступны во вкладке «Сеть»." TextWrapping="Wrap" Margin="0,4,0,8"/>
+            <ItemsControl ItemsSource="{Binding PrivacyObservations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="12" Margin="0,5,0,0">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Package}" Foreground="{StaticResource Accent}" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Category}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding ReportedFirmware}" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Finding}" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Recovery}" TextWrapping="Wrap"/>
+                      <TextBox Text="{Binding Source, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="AI Diagnostics">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
@@ -311,13 +338,14 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
             <TextBlock Text="H1R0 Launcher" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Text="В обычной сборке отключение штатного HOME заблокировано. Приоритеты прошивки могут не разрешить смену главного экрана. Экспериментальная изоляция проверяется отдельно на SDK-эмуляторе." TextWrapping="Wrap" Margin="0,6,0,10"/>
+            <TextBlock Text="Обычный запуск H1R0 Launcher не меняет штатный HOME. Смена HOME проверяется отдельно на лабораторном профиле; отключение штатного HOME в обычной сборке заблокировано." TextWrapping="Wrap" Margin="0,6,0,10"/>
             <WrapPanel>
               <Button Content="Установить H1R0 Launcher" Command="{Binding InstallBundledLauncher}"/>
               <Button Content="Установить APK…" Command="{Binding InstallExternalApk}"/>
             </WrapPanel>
             <WrapPanel Margin="0,6,0,8">
-              <Button Content="Пробный запуск" Command="{Binding PreviewHome}"/>
+              <Button Content="Открыть как приложение" Command="{Binding OpenLauncherApp}"/>
+              <Button Content="Проверка HOME (лаборатория)" Command="{Binding PreviewHome}"/>
               <Button Content="Пульт проверен · назначить HOME" Command="{Binding ActivateHome}"/>
               <Button Content="Вернуть штатный HOME" Command="{Binding RestoreHome}"/>
             </WrapPanel>

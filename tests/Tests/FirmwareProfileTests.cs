@@ -124,6 +124,9 @@ internal static class FirmwareProfileTests
             Check(mismatch.ChecksumMatches == false && mismatch.BuildMatches is null);
             var checkedFile = await OtaInspector.InspectAsync(path, valid.Sha256, "board", "other/build", null, default);
             Check(checkedFile.ChecksumMatches == true && checkedFile.DeviceMatches == false && checkedFile.BuildMatches == false);
+            await File.AppendAllTextAsync(path, "unexpected trailing data");
+            var malformed = await OtaInspector.InspectAsync(path, null, "board2", "exact/build", "42", default);
+            Check(malformed.DeviceMatches is null && malformed.TargetBuild is null && malformed.Sha256 != valid.Sha256);
         }
         finally { File.Delete(path); }
     }

@@ -9,6 +9,7 @@ namespace H1R0.TV;
 public sealed record DiagnosticSource(string Id, string Title, string Url);
 public sealed record AiFinding(string Explanation, string Confidence, string[] Sources);
 public sealed record AiDiagnosticResult(string Summary, AiFinding[] Findings);
+public sealed class AiProviderException(string message) : Exception(message);
 
 public sealed partial class AiDiagnostics
 {
@@ -71,11 +72,18 @@ public sealed partial class AiDiagnostics
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         HttpResponseMessage response;
         try { response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token); }
-        catch (HttpRequestException ex) { throw new InvalidOperationException("Не удалось подключиться к провайдеру диагностики.", ex); }
+        catch (HttpRequestException) { throw new AiProviderException("HTTPS-соединение с провайдером не установлено."); }
         using (response)
         {
             if (!response.IsSuccessStatusCode)
-                throw new InvalidOperationException($"Провайдер диагностики отклонил запрос (HTTP {(int)response.StatusCode}).");
+                throw new AiProviderException((int)response.StatusCode switch
+                {
+                    401 or 403 => "Провайдер отклонил ключ или доступ к модели.",
+                    404 => "Провайдер не нашёл указанный маршрут API или модель.",
+                    429 => "Достигнут лимит запросов или исчерпана квота провайдера.",
+                    >= 500 => "Провайдер временно недоступен.",
+                    _ => $"Провайдер диагностики отклонил запрос (HTTP {(int)response.StatusCode})."
+                });
             await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
             var buffer = new byte[ResponseLimit + 1];
             var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, deadline.Token);

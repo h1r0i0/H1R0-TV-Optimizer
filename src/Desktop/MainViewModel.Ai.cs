@@ -78,6 +78,11 @@ public sealed partial class MainViewModel
             AiResult = result.Summary + "\n\n" + string.Join("\n\n", entries);
             Status = "Диагностический ответ получен.";
         }
+        catch (AiProviderException ex)
+        {
+            AiResult = ex.Message;
+            Status = AiResult;
+        }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or System.Text.Json.JsonException or IOException or
             InvalidOperationException or ArgumentException or OperationCanceledException)
         {

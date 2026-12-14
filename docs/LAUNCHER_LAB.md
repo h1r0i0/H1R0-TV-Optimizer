@@ -161,3 +161,23 @@ package restoration and two D-pad checks, then failed to make the second
 preview the resumed activity. The previous am start -W timeout has changed
 into an explicit foreground failure; it is not a successful HOME fix.
 https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49292751008
+
+## Combined handoff and ordinary app path
+
+Merged Codex main c04d8e1 into this integration branch, retaining the exact
+shared journal/catalog changes and new privacy/OTA/reconnect work. Prior
+Windows results: 46/46 (d2876a8), 41/41 (9e279da). The latter is the internal
+Codex package SHA, not the merged build.
+Android CI 49294583346 passed interrupted-journal recovery, then failed
+third preview. Final activity and window were the stock launcher's
+ShowDialogsActivity; this is a foreground blocker, not a proven root cause
+of the earlier reboot reset. No automatic dismissal or hidden bypass.
+Foreground reporting now lists canonical resumed components, rejects an
+ambiguous match and identifies a visible system dialog for the user.
+A separate ordinary H1R0 app preview verifies the bundled installed APK,
+uses LEANBACK_LAUNCHER, verifies the actual activity, and compares the native
+HOME resolver before and after without writing HOME settings. It does not
+require an emulator-only HOME mutation profile. First-generation Mi Box S
+can use this path only after authorized installation and actual device checks.
+Integration test checks unchanged HOME and no new recovery journal. No
+physical device test performed; no release approval.

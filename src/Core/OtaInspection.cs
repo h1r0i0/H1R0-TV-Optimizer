@@ -1,11 +1,12 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Buffers.Binary;
 
 namespace H1R0.TV;
 
 public sealed record OtaInspection(string Sha256, bool? ChecksumMatches, string? OtaType, string? TargetBuild,
-    bool? DeviceMatches, bool? BuildMatches, bool? IncrementalMatches);
+    bool? DeviceMatches, bool? BuildMatches, bool? IncrementalMatches, string? MetadataStatus = null);
 public sealed record OtaTarget(TvIdentity Identity, string? HardwareRevision, string? Device, string? Incremental);
 
 public static class OtaInspector
@@ -39,6 +40,9 @@ public static class OtaInspector
             ("TCL", "43P735") => "https://www.tcl.com/global/en/support/model/43p735",
             ("TCL", "65C8L") => "https://www.tcl.com/eu/en/support/model/65c8l",
             ("SONY", "XR-55X90J") => "https://www.sony.com/electronics/support/lcd-tvs-android-x90j_x91j_x92j_x93j_x94j-series-50-75-100-/xr-55x90j",
+            ("SONY", "KD-55XH9096") => "https://www.sony.co.uk/electronics/support/lcd-tvs-android-xh90xx_x90xxh_x91xxh_xh92xx-series/kd-55xh9096",
+            ("SONY", "KD-65XH9296") => "https://www.sony.co.uk/electronics/support/lcd-tvs-android-xh90xx_x90xxh_x91xxh_xh92xx-series/kd-65xh9296",
+            ("SONY", "XBR-65X900H") => "https://www.sony.com/electronics/support/product/XBR-65X900H/downloads",
             _ => null
         };
         return address is null ? null : new Uri(address);
@@ -52,11 +56,14 @@ public static class OtaInspector
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
         var digest = Convert.ToHexString(await SHA256.HashDataAsync(file, token)).ToLowerInvariant();
         bool? checksumMatches = expectedSha256 is null ? null : digest.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase);
-        if (checksumMatches == false) return new(digest, false, null, null, null, null, null);
+        if (checksumMatches == false) return new(digest, false, null, null, null, null, null, "Расхождение SHA-256. Метаданные не читались.");
+        if (!await HasBoundedDirectoryAsync(file, token))
+            return new(digest, checksumMatches, null, null, null, null, null,
+                "Формат каталога ZIP не подтверждён или превышает лимит. Доступна только сверка SHA-256.");
         file.Position = 0;
         using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
         var entries = archive.Entries.Where(entry => entry.FullName == MetadataName).Take(2).ToArray();
-        if (entries.Length == 0) return new(digest, checksumMatches, null, null, null, null, null);
+        if (entries.Length == 0) return new(digest, checksumMatches, null, null, null, null, null, "Текстовый манифест Android OTA отсутствует.");
         if (entries.Length != 1 || entries[0].Length is <= 0 or > MetadataLimit)
             throw new InvalidDataException("Пакет OTA содержит неоднозначные или слишком большие метаданные.");
 
@@ -76,6 +83,29 @@ public static class OtaInspector
             metadata.TryGetValue(key, out var value) && !string.IsNullOrEmpty(actual)
                 ? value.Split('|').Contains(actual, StringComparer.Ordinal) : null;
         return new(digest, checksumMatches, metadata.GetValueOrDefault("ota-type"), metadata.GetValueOrDefault("post-build"),
-            Matches("pre-device", device), Matches("pre-build", fingerprint), Matches("pre-build-incremental", incremental));
+            Matches("pre-device", device), Matches("pre-build", fingerprint), Matches("pre-build-incremental", incremental),
+            metadata.GetValueOrDefault("ota-downgrade") == "yes" ? "В метаданных указано понижение версии." : "Текстовый манифест прочитан.");
+    }
+
+    private static async Task<bool> HasBoundedDirectoryAsync(FileStream file, CancellationToken token)
+    {
+        const int endSize = 22;
+        var tail = new byte[(int)Math.Min(endSize + ushort.MaxValue, file.Length)];
+        long start = file.Length - tail.Length;
+        file.Position = start;
+        await file.ReadExactlyAsync(tail, token);
+        for (int i = tail.Length - endSize; i >= 0; i--)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i)) != 0x06054b50) continue;
+            if (BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(i + 20)) != tail.Length - i - endSize) return false;
+            var count = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(i + 10));
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i + 12));
+            var offset = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i + 16));
+            return BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i + 4)) == 0 &&
+                BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(i + 8)) == count &&
+                count <= 8192 && size <= 8 * 1024 * 1024 && offset != uint.MaxValue && (long)offset + size == start + i &&
+                (i < 20 || BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i - 20)) != 0x07064b50);
+        }
+        return false;
     }
 }

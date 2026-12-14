@@ -46,6 +46,35 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
             throw new InvalidOperationException("Android не подтвердил установку APK. Проверьте формат, совместимость и наличие предыдущей версии.");
     }
 
+    // Ordinary application preview is separate from HOME activation. It is
+    // intentionally available on Android TV devices without a trusted mutation profile.
+    public async Task OpenAppAsync(string id, string apkPath, CancellationToken token)
+    {
+        using var gate = journal.Lock();
+        var (pinned, _) = await adb.PinAsync(id, token);
+        await new HomeSwitcher(pinned, journal, recoveryFolder).OpenAppCore(id, apkPath, token);
+    }
+
+    private async Task OpenAppCore(string id, string apkPath, CancellationToken token)
+    {
+        var identity = await android.IdentifyAsync(id, token);
+        journal.RequireNoPendingOtherModules(identity);
+        if (File.Exists(RecoveryPath(identity)))
+            throw new InvalidOperationException("Сначала завершите восстановление HOME.");
+        var original = await CurrentHome(id, identity.UserId, token);
+        var hash = await HashFile(apkPath, token);
+        await CheckInstalledApk(id, identity, hash, token);
+        var activities = await Shell(id, token, "cmd", "package", "query-activities", "--brief", "--user", User(identity.UserId),
+            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LEANBACK_LAUNCHER", "-p", LauncherPackage);
+        if (AdbClient.Lines(activities).Count(line => TryNormalize(line, out var value) && value == LauncherComponent) != 1)
+            throw new InvalidOperationException("Установленный APK не подтвердил обычную активность Android TV.");
+        await VerifyIdentity(id, identity, token);
+        await StartAndCheck(id, identity.UserId, LauncherComponent, token, preview: true);
+        await VerifyIdentity(id, identity, token);
+        if (await CurrentHome(id, identity.UserId, token) != original)
+            throw new InvalidOperationException("Системный HOME изменился вне пробного запуска. Проверьте настройки ТВ.");
+    }
+
     public async Task<HomePreview> PreviewAsync(string id, string apkPath, CancellationToken token)
     {
         using var gate = journal.Lock();
@@ -362,14 +391,20 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
 
     private async Task CheckLauncher(string id, TvIdentity identity, string expectedHash, CancellationToken token)
     {
+        await CheckInstalledApk(id, identity, expectedHash, token);
+        if (!await QueryHome(id, identity.UserId, LauncherPackage, LauncherComponent, token))
+            throw new InvalidOperationException("Установленный HOME не совпадает с Launcher APK из комплекта.");
+    }
+
+    private async Task CheckInstalledApk(string id, TvIdentity identity, string expectedHash, CancellationToken token)
+    {
         var paths = AdbClient.Lines(await Shell(id, token, "pm", "path", "--user", User(identity.UserId), LauncherPackage));
         if (paths.Length != 1 || !paths[0].StartsWith("package:", StringComparison.Ordinal) ||
             !ApkPath().IsMatch(paths[0][8..]))
             throw new InvalidOperationException("Установите APK H1R0 Launcher из комплекта 0.5 Beta.");
         var actual = (await Shell(id, token, "sha256sum", paths[0][8..])).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (actual.Length != 2 || !string.Equals(actual[0], expectedHash, StringComparison.OrdinalIgnoreCase) ||
-            !await QueryHome(id, identity.UserId, LauncherPackage, LauncherComponent, token))
-            throw new InvalidOperationException("Установленный HOME не совпадает с Launcher APK из комплекта.");
+        if (actual.Length != 2 || !string.Equals(actual[0], expectedHash, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Установленный APK не совпадает с H1R0 Launcher из комплекта.");
     }
 
     internal static async Task<string> HashFile(string path, CancellationToken token)
@@ -475,13 +510,16 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
 
     private async Task CheckForeground(string id, int user, string component, CancellationToken token)
     {
+        string[] observed = [];
         for (int attempt = 0; attempt < 20; attempt++)
         {
             var output = await Shell(id, token, "dumpsys", "activity", "activities");
+            observed = ForegroundComponents(output, user);
             if (ForegroundMatches(output, user, component)) return;
             if (attempt < 19) await Task.Delay(750, token);
         }
-        throw new InvalidOperationException("Домашний экран не стал активным. Откройте пробный запуск и проверьте пульт.");
+        var actual = observed.Length == 0 ? "не определено" : string.Join(", ", observed.Take(4));
+        throw new InvalidOperationException($"Экран не стал активным. Ожидался {component}, активное окно: {actual}. Проверьте системные диалоги на ТВ, затем повторите запуск.");
     }
 
     public static void VerifyHomePriorities(string output, string original, string target)
@@ -509,13 +547,14 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         return originalPriority > targetPriority;
     }
 
+    public static string[] ForegroundComponents(string output, int user) =>
+        AdbClient.Lines(output).Select(line => Resumed().Match(line))
+            .Where(match => match.Success && match.Groups[1].Value == User(user))
+            .Select(match => TryNormalize(match.Groups[2].Value, out var component) ? component : null)
+            .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+
     public static bool ForegroundMatches(string output, int user, string expected) =>
-        AdbClient.Lines(output).Any(line =>
-        {
-            var match = Resumed().Match(line);
-            return match.Success && match.Groups[1].Value == User(user) &&
-                TryNormalize(match.Groups[2].Value, out var component) && component == expected;
-        });
+        ForegroundComponents(output, user) is [var component] && component == expected;
 
     public static bool TryNormalize(string input, out string component)
     {
