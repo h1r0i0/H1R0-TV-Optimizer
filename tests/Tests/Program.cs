@@ -167,6 +167,16 @@ var cases = new (string Name, Func<Task> Run)[]
         Check(!HomeSwitcher.IsolationLabEnabled);
         return Task.CompletedTask;
     }),
+    ("HOME instance binding rejects unavailable and changed Android IDs", () =>
+    {
+        var first = HomeSwitcher.HashAndroidId("0123456789abcdef");
+        Check(first is { Length: 64 });
+        Check(first == HomeSwitcher.HashAndroidId("123456789ABCDEF\r\n"));
+        Check(first != HomeSwitcher.HashAndroidId("0123456789abcdee"));
+        foreach (var invalid in new[] { "", "null", "0", "0000000000000000", "Permission denied", "1234;id", "123456789abcdef00" })
+            Check(HomeSwitcher.HashAndroidId(invalid) is null);
+        return Task.CompletedTask;
+    }),
     ("Pinned ADB transport never falls back to serial after disconnect", async () =>
     {
         var fake = new FakeAdb();

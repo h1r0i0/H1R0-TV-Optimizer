@@ -30,6 +30,11 @@ jobs:
       H1R0_HOME_PROBE: ${{ (inputs.probe || inputs.legacy || inputs.android36x86) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v6
+      - name: Validate emulator scripts before SDK setup
+        run: |
+          for script in scripts/Test-AndroidTv.sh scripts/Probe-AndroidTvHome.sh scripts/Probe-StockHomeIsolation.sh; do
+            bash -n "$script"
+          done
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'

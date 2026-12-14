@@ -117,3 +117,22 @@ retried automatically. HOME persistence remains a failing requirement,
 not a skipped test. New CI is pending.
 https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49281662294
 https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49281193243
+
+## Combined integration and additional identity guard
+
+Merged main 9e5372e into the launcher branch (36e17b9), preserving Codex
+network, OTA, optimization and tests plus the HOME changes. Main unchanged.
+The startup edit at 512c8f7 accidentally expanded a JavaScript replacement
+metasequence into duplicate shell fragments, causing a bash syntax failure.
+Reconstructed the script from 5d45dc9 with literal replacements and added
+an early bash -n check for each emulator script.
+
+HOME previews and recovery now also persist a SHA-256 binding to the
+selected user's shell-visible Android ID; the raw ID is not logged or saved.
+Unknown, changed or legacy missing identity blocks the mutation. This is
+an additional check for fresh instances, NOT clone-proof attestation or
+proof of ADB server continuity. Android ID may change after resets and
+may be identical on a cloned data partition. Legacy records must be kept
+for manual review, not silently deleted or migrated. Physical-device
+isolation and release approval remain blocked. New CI pending.
+Reference: https://developer.android.com/reference/android/provider/Settings.Secure#ANDROID_ID
