@@ -2,6 +2,8 @@
 
 ## Поиск образа для смены HOME
 
+LineageOS TV x86 21.0 от 31 марта 2026 года запущена в изолированной QEMU-ВМ после проверки SHA-256. С виртуальной USB-клавиатурой сочетание Win+F11 прошло экран поиска Bluetooth-пульта, затем мастер дошёл до выбора языка. На этом этапе авторизованной ADB-сессии не было. Смена HOME и возврат ещё не проверены. [ISO и SHA-256](https://sourceforge.net/projects/lineageos-tv-x86/files/lineage-21.0/x86_64_tv/) [Виртуальная клавиатура](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49208331078) [Мастер настройки](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49208897596)
+
 | Среда | Результат |
 | --- | --- |
 | Android TV SDK API 28, 29 и 31 | Штатный HOME сохранился. Возврат роли, действие кнопки HOME и включённое состояние штатного пакета проверены. [API 28–29](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49198101626) [API 31](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49198587326) |
