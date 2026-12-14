@@ -114,16 +114,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }), _ => CanUseAdb);
         Connect = new ActionCommand(_ => RunAsync(async token =>
         {
-            var endpoint = AdbClient.Endpoint(Ip, Port);
-            await adb!.ConnectAsync(Ip, Port, token);
+            var ip = Ip;
+            var port = Port;
+            var endpoint = AdbClient.Endpoint(ip, port);
+            await adb!.ConnectAsync(ip, port, token);
+            reconnectTarget = (ip, port, endpoint);
+            reconnectAttempts = 0;
             await RefreshAsync(token, false);
             var device = Devices.FirstOrDefault(x => x.Id == endpoint);
-            if (device is not null)
-            {
-                SelectedDevice = device;
-                reconnectTarget = (Ip, Port, device.Id);
-                reconnectAttempts = 0;
-            }
+            if (device is not null) SelectedDevice = device;
             Status = device?.Label ?? "ADB подтвердил подключение. Дождитесь появления устройства в списке.";
         }), _ => CanUseAdb);
         Pair = new ActionCommand(parameter => RunAsync(async token =>
@@ -141,7 +140,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             SetReport(null);
             var result = await new AndroidDiagnostics(adb!).CollectAsync(device, token);
             token.ThrowIfCancellationRequested();
-            if (SelectedDevice?.Id != device.Id) { Status = "Выбор устройства изменился. Запустите диагностику повторно."; return; }
+            if (SelectedDevice?.Id != device.Id || SelectedDevice?.Ready != true)
+            {
+                Status = "Выбор устройства или его состояние изменилось. Запустите диагностику повторно.";
+                return;
+            }
             SetReport(result);
             Status = $"Диагностика завершена. Пакетов в отчёте: {result.Packages.Count}.";
         }), _ => CanUseAdb && SelectedDevice?.Ready == true);
@@ -194,6 +197,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         adb = new AdbClient(new AdbProcess(path));
         reconnectTarget = null;
+        reconnectAttempts = 0;
+        reconnectTarget = null;
         AdbPath = path;
         Devices = [];
         Services = [];
@@ -227,19 +232,31 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (reconnectTarget is not { } target) return;
         var state = Devices.FirstOrDefault(x => x.Id == target.Id);
         if (state?.Ready == true) { reconnectAttempts = 0; return; }
-        if (state?.State == "unauthorized" || reconnectAttempts >= 3) return;
+        if (state is { State: not "offline" } || reconnectAttempts >= 3) return;
         if (SelectedDevice is not null && SelectedDevice.Id != target.Id) return;
 
         reconnectAttempts++;
         Status = $"Восстановление связи с {target.Id} · попытка {reconnectAttempts} из 3.";
-        await adb!.ConnectAsync(target.Ip, target.Port, token);
+        try { await adb!.ConnectAsync(target.Ip, target.Port, token); }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException)
+        {
+            Status = reconnectAttempts >= 3
+                ? "Три попытки переподключения не удались. Проверьте адрес и порт отладки на ТВ."
+                : $"ТВ пока недоступен. Следующая попытка при обновлении списка ({reconnectAttempts} из 3).";
+            return;
+        }
         await RefreshAsync(token, false);
+        if (SelectedDevice is not null && SelectedDevice.Id != target.Id) return;
         if (Devices.FirstOrDefault(x => x.Id == target.Id) is { Ready: true } recovered)
         {
             SelectedDevice = recovered;
             reconnectAttempts = 0;
             Status = $"Связь восстановлена · {recovered.Label}.";
         }
+        else if (Devices.FirstOrDefault(x => x.Id == target.Id)?.State == "unauthorized")
+            Status = "Подтвердите разрешение отладки на ТВ.";
+        else if (reconnectAttempts >= 3)
+            Status = "ADB не подтвердил готовность ТВ. Проверьте адрес и порт отладки на ТВ.";
     }
 
     private async Task RunAsync(Func<CancellationToken, Task> action, bool background = false)

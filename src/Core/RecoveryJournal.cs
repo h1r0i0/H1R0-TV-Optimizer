@@ -12,6 +12,30 @@ public sealed class RecoveryJournal(string databasePath)
         catch (IOException ex) { throw new InvalidOperationException("Другая операция уже использует журнал восстановления.", ex); }
     }
 
+    // New mutations must not overlap an unresolved recovery from another
+    // module. Existing recovery operations remain available under the same lock.
+    internal void RequireNoPendingOtherModules(TvIdentity identity)
+    {
+        if (List().Any(x => x.Identity.Serial == identity.Serial && x.Status == "pending") ||
+            ReadDns(identity.Serial) is { Pending: true })
+            throw new InvalidOperationException("Сначала завершите незавершённое восстановление пакетов или DNS на этом ТВ.");
+    }
+
+    internal void RequireNoHomeRecord(TvIdentity identity)
+    {
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{identity.Serial}\n{identity.UserId}")));
+        var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databasePath))!, "home");
+        // Do not parse or delete an old/unknown journal to permit another mutation.
+        try
+        {
+            _ = File.GetAttributes(Path.Combine(folder, hash + ".json"));
+            throw new InvalidOperationException("Сначала завершите восстановление HOME на этом ТВ.");
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+    }
+
     private SqliteConnection Open()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
@@ -296,10 +320,8 @@ public sealed class OptimizationService(IPackageDevice device, RecoveryJournal j
     {
         var current = await PlanAsync(plan.DeviceId, plan.Package.Name, token);
         if (current != plan) throw new InvalidOperationException("Устройство или пакет изменились. Сформируйте план заново.");
-        if (journal.List().Any(x => x.Identity == current.Identity && x.Status == "pending"))
-            throw new InvalidOperationException("Сначала завершите восстановление неподтверждённой операции на этом ТВ.");
-        if (journal.ReadDns(current.Identity.Serial) is { Pending: true })
-            throw new InvalidOperationException("Сначала восстановите незавершённое изменение DNS.");
+        journal.RequireNoPendingOtherModules(current.Identity);
+        journal.RequireNoHomeRecord(current.Identity);
         await CheckIdentity(plan.DeviceId, plan.Identity, token);
         token.ThrowIfCancellationRequested();
         var id = journal.Add(plan.Identity, plan.Package, optimization);

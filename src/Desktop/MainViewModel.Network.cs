@@ -1,6 +1,5 @@
 using System.Windows.Input;
 using System.Windows;
-using System.IO;
 
 namespace H1R0.TV;
 
@@ -19,8 +18,7 @@ public sealed partial class MainViewModel
         "Работа DRM, обновлений и входа в аккаунт зависит от фильтра провайдера.";
 
     private bool DnsLabSelected => ReadyForChange && SelectedDevice?.Id == "emulator-5554";
-    private DnsFiltering DnsService() => new(new AndroidDnsDevice(adb!), journal,
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "H1R0", "TV Optimizer", "home"));
+    private DnsFiltering DnsService() => new(new AndroidDnsDevice(adb!), journal);
 
     public ICommand PrepareDns => prepareDns ??= new ActionCommand(_ => RunAsync(async token =>
     {

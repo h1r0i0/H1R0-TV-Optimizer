@@ -7,23 +7,36 @@ internal static class DnsFilteringTests
         ("DNS rollback preserves absent settings after a verified change", () => WithJournal(async (path, journal) =>
         {
             var tv = new FakeDns(new(null, null));
-            var service = new DnsFiltering(tv, journal, Path.GetDirectoryName(path)!);
+            var service = new DnsFiltering(tv, journal);
             await service.ApplyAsync(await service.PrepareAsync("tv", default), default);
             Check(tv.Settings == new DnsSettings("hostname", DnsFiltering.FilterHost));
-            await new DnsFiltering(tv, new RecoveryJournal(path), Path.GetDirectoryName(path)!).RestoreAsync("tv", default);
+            await new DnsFiltering(tv, new RecoveryJournal(path)).RestoreAsync("tv", default);
             Check(tv.Settings == new DnsSettings(null, null));
+        })),
+        ("DNS apply leaves retained HOME recovery and DNS unchanged", () => WithJournal(async (path, journal) =>
+        {
+            var tv = new FakeDns(new(null, null));
+            var service = new DnsFiltering(tv, journal);
+            var plan = await service.PrepareAsync("tv", default);
+            var folder = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(path)!, "home"));
+            var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes($"{plan.Identity.Serial}\n{plan.Identity.UserId}")));
+            var record = Path.Combine(folder.FullName, key + ".json");
+            File.WriteAllText(record, "old journal");
+            await Rejected(() => service.ApplyAsync(plan, default));
+            Check(tv.Settings == plan.Original && File.Exists(record));
         })),
         ("DNS recovery resumes after an interrupted write and refuses unrelated changes", () => WithJournal(async (path, journal) =>
         {
             var original = new DnsSettings("hostname", "prior.example.net");
             var tv = new FakeDns(original) { FailAfterWrite = true };
-            var service = new DnsFiltering(tv, journal, Path.GetDirectoryName(path)!);
+            var service = new DnsFiltering(tv, journal);
             var plan = await service.PrepareAsync("tv", default);
             await Rejected(() => service.ApplyAsync(plan, default));
             Check(tv.Settings.Host == DnsFiltering.FilterHost);
             tv.Offline = false;
             tv.Settings = new("hostname", "other.example.net");
-            var reopened = new DnsFiltering(tv, new RecoveryJournal(path), Path.GetDirectoryName(path)!);
+            var reopened = new DnsFiltering(tv, new RecoveryJournal(path));
             await Rejected(() => reopened.RestoreAsync("tv", default));
             Check(tv.Settings.Host == "other.example.net");
             tv.Settings = plan.Proposed;

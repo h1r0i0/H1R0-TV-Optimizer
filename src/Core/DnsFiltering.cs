@@ -62,7 +62,7 @@ public sealed class AndroidDnsDevice(AdbClient adb) : IDnsDevice
     private static string Key(bool host) => host ? "private_dns_specifier" : "private_dns_mode";
 }
 
-public sealed class DnsFiltering(IDnsDevice device, RecoveryJournal journal, string homeRecoveryFolder)
+public sealed class DnsFiltering(IDnsDevice device, RecoveryJournal journal)
 {
     public const string FilterHost = "dns.adguard-dns.com";
 
@@ -81,12 +81,10 @@ public sealed class DnsFiltering(IDnsDevice device, RecoveryJournal journal, str
         using var gate = journal.Lock();
         if (await PrepareAsync(plan.DeviceId, token) != plan)
             throw new InvalidOperationException("Устройство или настройки DNS изменились. Проверьте план заново.");
-        string homeId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"{plan.Identity.Serial}\n{plan.Identity.UserId}")));
-        if (journal.ReadDns(plan.Identity.Serial) is not null ||
-            journal.List().Any(entry => entry.Identity == plan.Identity && entry.Status == "pending") ||
-            File.Exists(Path.Combine(homeRecoveryFolder, homeId + ".json")))
-            throw new InvalidOperationException("Сначала завершите сохранённое восстановление на этом ТВ.");
+        journal.RequireNoPendingOtherModules(plan.Identity);
+        journal.RequireNoHomeRecord(plan.Identity);
+        if (journal.ReadDns(plan.Identity.Serial) is not null)
+            throw new InvalidOperationException("Сначала верните исходный DNS на этом ТВ.");
         token.ThrowIfCancellationRequested();
         journal.UpdateDns(plan, pending: true, add: true);
         try
