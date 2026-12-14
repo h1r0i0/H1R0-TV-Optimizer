@@ -6,7 +6,7 @@ namespace H1R0.TV;
 
 public enum ProfileRisk { Low, Moderate, High, Critical }
 public sealed record ProfileRule(string Package, string Purpose, [property: JsonRequired] ProfileRisk Risk,
-    string Consequence, string Recovery, string[] Dependencies);
+    string Consequence, string Recovery, string[] Dependencies, bool VerifiedForOptimization = false);
 public sealed record FirmwareProfile(string Manufacturer, string Model, string Fingerprint,
     string? HardwareRevision, Uri Source, DateOnly ReviewedOn, ProfileRule[] Rules);
 public sealed record ProfileReview(ProfileRule Rule, string Status);
@@ -37,7 +37,7 @@ public sealed class FirmwareProfiles
         await using var stream = typeof(FirmwareProfiles).Assembly.GetManifestResourceStream("H1R0.TV.FirmwareProfiles.json")
             ?? throw new InvalidDataException("Встроенный каталог профилей отсутствует.");
         var catalog = await ReadAsync(stream, token);
-        if (catalog.Sha256 != "411d58d9dc817f644154b7a41af7c74771dc18cf276ddc50c0a404830a0936e2")
+        if (catalog.Sha256 != "c72e2dd485c0b9ac447a14b3ad874611c0964c246102af2102812942fe8169c0")
             throw new InvalidDataException("Контрольная сумма встроенного каталога не совпала.");
         return new FirmwareProfiles(catalog.profiles, catalog.Sha256) { IsBundled = true };
     }
@@ -87,6 +87,8 @@ public sealed class FirmwareProfiles
                     rule.Dependencies.Distinct(StringComparer.Ordinal).Count() != rule.Dependencies.Length)
                     throw new InvalidDataException("У правила отсутствуют сведения о риске, зависимостях или восстановлении.");
                 PackageProtection.ValidateName(rule.Package);
+                if (rule.VerifiedForOptimization && rule.Risk != ProfileRisk.Low)
+                    throw new InvalidDataException("Для автоматического плана допускаются только правила низкого риска.");
                 if (!packages.Add(rule.Package)) throw new InvalidDataException("Пакет повторяется в профиле.");
                 foreach (var dependency in rule.Dependencies)
                 {
@@ -125,6 +127,13 @@ public sealed class FirmwareProfiles
                 "Кандидат для ручного исследования";
             return new ProfileReview(rule, status);
         }).ToArray();
+    }
+
+    internal static IEnumerable<ProfileRule> AutomaticRules(FirmwareProfile profile)
+    {
+        var required = profile.Rules.SelectMany(rule => rule.Dependencies).ToHashSet(StringComparer.Ordinal);
+        return profile.Rules.Where(rule => rule.VerifiedForOptimization && rule.Risk == ProfileRisk.Low &&
+            rule.Dependencies.Length == 0 && !required.Contains(rule.Package));
     }
 
     private static bool ValidText(string? value) => value is { Length: > 0 and <= 512 } &&

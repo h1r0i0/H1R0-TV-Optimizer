@@ -17,8 +17,30 @@ internal static class OptimizationTests
         ("Lost connection leaves pending journal and blocks the next package", TestInterrupted),
         ("Cancelled rollback is retryable after restart", TestInterruptedRestore),
         ("Stale plans and firmware changes stop all writes", TestStalePlan),
+        ("Automatic optimization uses an exact bundled profile and restores the original state", TestAutomatic),
         ("Export/import is bounded and duplicate transfers are ignored", TestTransfer)
     ];
+
+    private static Task TestAutomatic() => WithJournal(async (_, journal) =>
+    {
+        var tv = new FakeTv(EnabledState.Enabled);
+        var service = new OptimizationService(tv, journal);
+        await ThrowsAsync<InvalidOperationException>(() => service.PlanAutomaticAsync("tv", default));
+        tv.Identity = new("Google", "sdk_google_atv64_x86_64",
+            "google/sdk_google_atv64_x86_64/emu64xa:16/BT2A.260319.001/15058170:user/dev-keys", "fixture", 10);
+        var plan = await service.PlanAutomaticAsync("tv", default);
+        Check(plan.Steps.Single().Package.Name == FixturePackage && tv.Writes.Count == 0);
+        await ThrowsAsync<InvalidOperationException>(() =>
+            service.ApplyAutomaticAsync(plan with { CatalogSha256 = new string('0', 64) }, default));
+        tv.HardwareRevision = "changed";
+        await ThrowsAsync<InvalidOperationException>(() => service.ApplyAutomaticAsync(plan, default));
+        Check(journal.List().Count == 0 && tv.Writes.Count == 0);
+        tv.HardwareRevision = null;
+        await service.ApplyAutomaticAsync(plan, default);
+        Check((await service.PlanAutomaticAsync("tv", default)).Steps.Count == 0);
+        await service.RestoreAsync("tv", journal.List().Single().Id, default);
+        Check(tv.Writes.SequenceEqual([EnabledState.DisabledUser, EnabledState.Enabled]));
+    });
 
     private static Task TestProtection()
     {
@@ -175,7 +197,12 @@ internal static class OptimizationTests
         public TvIdentity Identity { get; set; } = new("H1R0", "Virtual TV", "test/fingerprint", "tv-serial", 10);
         public List<EnabledState> Writes { get; } = [];
         public Action<EnabledState>? OnWrite { get; set; }
+        public string? HardwareRevision { get; set; }
         public Task<TvIdentity> IdentifyAsync(string id, CancellationToken token) => Task.FromResult(Identity);
+        public Task<string?> HardwareRevisionAsync(string id, CancellationToken token) => Task.FromResult(HardwareRevision);
+        public Task<IReadOnlySet<string>> EnabledThirdPartyAsync(string id, int userId, CancellationToken token) =>
+            Task.FromResult<IReadOnlySet<string>>(states.Where(pair => pair.Value != EnabledState.DisabledUser)
+                .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal));
         public Task<PackageState> InspectAsync(string id, TvIdentity identity, string package, CancellationToken token)
         {
             var state = states.GetValueOrDefault(package);

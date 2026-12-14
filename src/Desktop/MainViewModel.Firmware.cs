@@ -46,6 +46,23 @@ public sealed partial class MainViewModel
             if (plan is null)
             {
                 FirmwareReview = "Для текущей модели, прошивки и ревизии нет подходящего профиля.";
+                if (bundled)
+                {
+                    var identity = await new AndroidPackageDevice(adb!).IdentifyAsync(target.Id, token);
+                    var observations = FirmwareObservations.ForModel(identity.Manufacturer, identity.Model);
+                    if (observations.Count > 0)
+                    {
+                        var report = await new AndroidDiagnostics(adb!).CollectAsync(target, token);
+                        if (SelectedDevice?.Id != target.Id ||
+                            await new AndroidPackageDevice(adb!).IdentifyAsync(target.Id, token) != identity)
+                            throw new InvalidOperationException("Устройство или прошивка изменились. Повторите проверку.");
+                        var installed = report.Packages.Select(package => package.Name).ToHashSet(StringComparer.Ordinal);
+                        var notes = observations.Select(item =>
+                            $"{item.Package} · {item.Category} · {(installed.Contains(item.Package) ? "есть в отчёте ТВ" : "не найден в отчёте ТВ")}\n" +
+                            $"Опубликованное наблюдение · {item.ReportedFirmware}\n{item.Finding}\n{item.Recovery}\nИсточник: {item.Source}");
+                        FirmwareReview += "\n\n" + string.Join("\n\n", notes);
+                    }
+                }
                 Status = "Доступна диагностика.";
                 return;
             }
