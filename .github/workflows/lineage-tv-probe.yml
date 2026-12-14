@@ -10,9 +10,3 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: bash scripts/Test-LineageTv.sh
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: lineage-tv-boot
-          path: ${{ runner.temp }}/lineage-tv/*.ppm
-          if-no-files-found: ignore

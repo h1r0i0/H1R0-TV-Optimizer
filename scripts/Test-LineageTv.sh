@@ -17,7 +17,7 @@ hash=$(awk 'NR == 1 {print $1}' "$iso.sha256sum")
 download "$iso"
 printf '%s  %s\n' "$hash" "$iso" | sha256sum --check --strict
 sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf socat
+sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf socat tesseract-ocr tesseract-ocr-eng
 firmware=$(find /usr/share/OVMF -maxdepth 1 -name OVMF_CODE_4M.fd -print -quit)
 if [[ ! -r "$firmware" ]]; then
     ls -l /usr/share/OVMF >&2
@@ -44,13 +44,17 @@ monitor "screendump $work/menu.ppm"
 sleep 85
 monitor "screendump $work/boot.ppm"
 sudo chown "$(id -u):$(id -g)" "$work/"*.ppm
+for screenshot in menu.ppm boot.ppm; do
+    printf '\nGuest screen (%s):\n' "$screenshot"
+    tesseract "$screenshot" stdout --psm 11 2>/dev/null || true
+done
 tail -30 serial.log || true
 
 adb="${ANDROID_HOME:?}/platform-tools/adb"
 serial=127.0.0.1:15555
 timeout 8 "$adb" connect "$serial" || true
 if [[ "$(timeout 10 "$adb" -s "$serial" shell id -u 2>/dev/null | tr -d '\r' || true)" != 2000 ]]; then
-    echo 'LineageOS TV did not expose an authorized non-root ADB transport. Inspect the VM screenshots.' >&2
+    echo 'LineageOS TV did not expose an authorized non-root ADB transport. See the guest screen text above.' >&2
     exit 1
 fi
 "$adb" -s "$serial" shell pm list features | grep 'feature:android.software.leanback'
