@@ -33,7 +33,14 @@ public sealed class AdbProcess : IAdbTransport
     public async Task<AdbResult> RunAsync(string[] arguments, CancellationToken token, string? input = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var seconds = arguments is ["-s" or "-t", _, "install", ..] ? 180 : 15;
+        // Activity Manager may legitimately wait for a cold TV activity.
+        // Keep bounded deadlines; never retry state-changing commands here.
+        var seconds = arguments switch
+        {
+            ["-s" or "-t", _, "install", ..] => 180,
+            ["-s" or "-t", _, "shell", "am", "start", "-W", ..] => 45,
+            _ => 15
+        };
         deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
         token.ThrowIfCancellationRequested();
         var info = new ProcessStartInfo(executable)

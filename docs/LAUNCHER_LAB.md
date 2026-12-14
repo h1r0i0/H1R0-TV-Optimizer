@@ -105,3 +105,15 @@ https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49280688849
 Codex network test additions in main are independent of the HOME test
 insertion. The branch remains separate and does not overwrite main.
 Legacy laboratory journal recovery and cross-module pending guards remain open.
+
+## Startup and timeout follow-up
+
+Windows at 5d45dc9 passed 34/34. Android CI at that SHA failed during
+read-only startup model lookup (exit 255), before the launcher integration
+ran. e3688d4 failed at the third preview on a 15-second ADB timeout.
+Startup now waits for user unlock and retries bounded read-only probes;
+cold Activity Manager starts have a 45-second deadline. No mutation is
+retried automatically. HOME persistence remains a failing requirement,
+not a skipped test. New CI is pending.
+https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49281662294
+https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49281193243
