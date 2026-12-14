@@ -7,6 +7,10 @@ on:
         description: Compare official system images for reversible HOME selection
         type: boolean
         default: false
+      android32:
+        description: Probe the Android TV API 32 SDK image
+        type: boolean
+        default: false
       legacy:
         description: Probe Android TV API 26, 27 and 33
         type: boolean
@@ -20,10 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(inputs.legacy && '["android-26;android-tv;x86","android-27;android-tv;x86","android-33;android-tv;x86"]' || inputs.probe && '["android-30;android-tv;x86","android-34;android-tv;x86","android-36;google-tv;x86_64"]' || '["android-36;android-tv;x86_64"]') }}
+        image: ${{ fromJSON(inputs.android32 && '["android-32;android-tv;x86"]' || inputs.legacy && '["android-26;android-tv;x86","android-27;android-tv;x86","android-33;android-tv;x86"]' || inputs.probe && '["android-30;android-tv;x86","android-34;android-tv;x86","android-36;google-tv;x86_64"]' || '["android-36;android-tv;x86_64"]') }}
     env:
       H1R0_TV_IMAGE: ${{ matrix.image }}
-      H1R0_HOME_PROBE: ${{ (inputs.probe || inputs.legacy) && '1' || '0' }}
+      H1R0_HOME_PROBE: ${{ (inputs.probe || inputs.legacy || inputs.android32) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5

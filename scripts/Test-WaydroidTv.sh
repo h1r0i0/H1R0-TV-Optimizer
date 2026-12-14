@@ -10,7 +10,7 @@ install -d -m 700 "$XDG_RUNTIME_DIR"
 sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
 curl --fail --silent --show-error --proto '=https' https://repo.waydro.id/waydroid.gpg -o "$fixture/waydroid.gpg"
 sudo install -m 0644 "$fixture/waydroid.gpg" /usr/share/keyrings/waydroid.gpg
-echo 'deb [signed-by=/usr/share/keyrings/waydroid.gpg] https://repo.waydro.id/ noble main' |
+echo 'deb [signed-by=/usr/share/keyrings/waydroid.gpg] https://repo.waydro.id/ jammy main' |
     sudo tee /etc/apt/sources.list.d/waydroid.list >/dev/null
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends waydroid weston
@@ -26,6 +26,8 @@ cleanup() {
         tail -50 "$fixture/weston.log" >&2
         tail -50 "$fixture/session.log" >&2 || true
         sudo journalctl -u waydroid-container -n 40 --no-pager >&2 || true
+        sudo find /var/lib/waydroid/lxc -name '*.log' -type f -exec tail -60 {} + >&2 || true
+        sudo journalctl -k -n 50 --no-pager >&2 || true
     fi
     sudo systemctl stop waydroid-container || true
     kill "$weston_pid" 2>/dev/null || true
