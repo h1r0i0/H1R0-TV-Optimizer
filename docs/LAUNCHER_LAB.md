@@ -49,7 +49,22 @@ The integration test now exercises the C# implementation, exact stock
 state, actual HOME from Settings, service restart with a simulated
 interrupted journal, real emulator reboot and recovery. The isolated
 shell probe is retained as historical evidence; regular CI runs the full
-integration instead. New CI status: pending.
+integration instead. First integrated CI:
+- Windows build and 30/30 tests passed: https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49278399984
+- Android TV: initial switch, D-pad and interrupted-journal restoration passed.
+  Reboot assertion failed at Program.cs:96; diagnostics showed FallbackHome
+  and the stock HOME candidate again. The failure does not establish the
+  exact package-state transition or when Android finished unlocking:
+  https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49278400057
+- Follow-up: wait for a changed boot ID, completed boot and RUNNING_UNLOCKED
+  (the latter is used in AOSP CTS), then capture package state and resolver.
+  Verify HOME from Settings, attempt rollback even on failure, preserve
+  any incomplete journal, and do not turn a persistence failure into a pass.
+  Windows poll recovery is rate-limited instead of suppressed permanently.
+  New CI results are not yet available.
+
+AOSP CTS readiness reference:
+https://android.googlesource.com/platform/cts/+/f7679a054c594286f0b2692e69a2d7ebe2831685/tests/tests/content/src/android/content/pm/cts/PackageManagerShellCommandTest.java
 
 This branch includes the main snapshot ebd68dd (Codex batch optimization,
 diagnostics, recovery). No changes are pushed to main by this integration.

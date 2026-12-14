@@ -76,27 +76,71 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
         // A real reboot on the disposable CI emulator, never on a user device.
         var trial3 = await home.PreviewAsync(serial, launcherApk, token);
         await home.ActivateAsync(trial3, token);
-        var boot = await transport.RunAsync(["-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"], token);
-        Check(boot.Success && Guid.TryParse(boot.Output.Trim(), out _));
-        Check((await transport.RunAsync(["-s", serial, "reboot"], token)).Success);
-        bool booted = false;
-        for (int attempt = 0; attempt < 90; attempt++)
+        try
         {
-            await Task.Delay(2000, token);
+            var boot = await transport.RunAsync(["-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"], token);
+            Check(boot.Success && Guid.TryParse(boot.Output.Trim(), out _));
+            Check((await transport.RunAsync(["-s", serial, "reboot"], token)).Success);
+            bool booted = false;
+            string lastReady = "";
+            string lastUserState = "";
+            for (int attempt = 0; attempt < 90; attempt++)
+            {
+                await Task.Delay(2000, token);
+                try
+                {
+                    var ready = await transport.RunAsync(["-s", serial, "shell", "getprop", "sys.boot_completed"], token);
+                    var bootId = await transport.RunAsync(["-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"], token);
+                    var userState = await transport.RunAsync(["-s", serial, "shell", "am", "get-started-user-state",
+                        trial3.Identity.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture)], token);
+                    lastReady = ready.Output.Trim();
+                    lastUserState = userState.Output.Trim();
+                    if (ready.Success && lastReady == "1" && bootId.Success &&
+                        Guid.TryParse(bootId.Output.Trim(), out _) && bootId.Output.Trim() != boot.Output.Trim() &&
+                        userState.Success && lastUserState == "RUNNING_UNLOCKED")
+                    { booted = true; break; }
+                }
+                catch (TimeoutException) { }
+            }
+            if (!booted)
+                throw new InvalidOperationException($"Reboot readiness failed: boot_completed={lastReady}; user={lastUserState}");
+            // Read the actual state after Android's user is unlocked. Never
+            // re-disable stock or reassign HOME to manufacture a passing test.
+            await Task.Delay(5000, token);
+            var afterBootState = await StockState();
+            var resolved = await transport.RunAsync(["-s", serial, "shell", "cmd", "package", "resolve-activity",
+                "--brief", "--user", trial3.Identity.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], token);
+            Console.WriteLine($"HOME after real reboot: stock state={afterBootState?.ToString() ?? "unknown"}; resolver={resolved.Output.Trim()}");
+            if (afterBootState != 3)
+                throw new InvalidOperationException($"Stock HOME did not remain disabled after unlocked reboot: state={afterBootState?.ToString() ?? "unknown"}.");
+            var homeLine = resolved.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
+            Check(resolved.Success && homeLine is not null && HomeSwitcher.TryNormalize(homeLine, out var actualHome) &&
+                actualHome == HomeSwitcher.LauncherComponent);
+            Check((await transport.RunAsync(["-s", serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP"], token)).Success);
+            var settings = await transport.RunAsync(["-s", serial, "shell", "am", "start", "-W", "-a", "android.settings.SETTINGS"], token);
+            Check(settings.Success && settings.Output.Contains("Status: ok", StringComparison.Ordinal));
+            var beforeKey = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "activity", "activities"], token);
+            Check(beforeKey.Success && !HomeSwitcher.ForegroundMatches(beforeKey.Output, trial3.Identity.UserId, HomeSwitcher.LauncherComponent));
+            Check((await transport.RunAsync(["-s", serial, "shell", "input", "keyevent", "KEYCODE_HOME"], token)).Success);
+            await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
+        }
+        catch
+        {
+            // A failed persistence check must remain a failed test even when
+            // the independent rollback succeeds.
+            using var recoveryDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
             try
             {
-                var ready = await transport.RunAsync(["-s", serial, "shell", "getprop", "sys.boot_completed"], token);
-                var bootId = await transport.RunAsync(["-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"], token);
-                if (ready.Success && ready.Output.Trim() == "1" && bootId.Success &&
-                    Guid.TryParse(bootId.Output.Trim(), out _) && bootId.Output.Trim() != boot.Output.Trim())
-                { booted = true; break; }
+                await reopened.RestoreAsync(serial, recoveryDeadline.Token);
+                Console.WriteLine("PASS recovery after failed reboot test; persistence remains unverified");
             }
-            catch (TimeoutException) { }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Reboot test rollback incomplete: {ex.Message}; recovery record retained.");
+            }
+            throw;
         }
-        Check(booted && await StockState() == 3);
-        Check((await transport.RunAsync(["-s", serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP"], token)).Success);
-        Check((await transport.RunAsync(["-s", serial, "shell", "input", "keyevent", "KEYCODE_HOME"], token)).Success);
-        await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
         await reopened.RestoreAsync(serial, token);
         Check(await StockState() == initialState);
         Console.WriteLine("PASS Android TV Emulator: real reboot, persistent H1R0 HOME and exact rollback");
@@ -105,7 +149,13 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
         Check(!Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Any());
         Console.WriteLine("PASS Android TV Emulator: launcher install, D-pad focus, HOME switch and stock restoration");
     }
-    finally { Directory.Delete(folder, recursive: true); }
+    finally
+    {
+        var homes = Path.Combine(folder, "homes");
+        if (Directory.Exists(homes) && Directory.EnumerateFiles(homes, "*.json").Any())
+            Console.Error.WriteLine("HOME recovery record remains in the test directory: " + folder);
+        else Directory.Delete(folder, recursive: true);
+    }
     return 0;
 }
 

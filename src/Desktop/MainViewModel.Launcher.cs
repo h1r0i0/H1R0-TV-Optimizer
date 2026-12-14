@@ -62,15 +62,17 @@ public sealed partial class MainViewModel
 
     private static readonly string HomeRecoveryFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "H1R0", "TV Optimizer", "home");
-    private string? lastHomeRecoveryAttempt;
+    private DateTimeOffset nextHomeRecoveryAttempt = DateTimeOffset.MinValue;
     private async Task CheckInterruptedHomeAsync(CancellationToken token)
     {
         var id = SelectedDevice is { Ready: true } selected ? selected.Id : null;
-        if (id != "emulator-5554") { lastHomeRecoveryAttempt = null; return; }
-        if (lastHomeRecoveryAttempt == id || !Directory.Exists(HomeRecoveryFolder) ||
+        if (id != "emulator-5554") { nextHomeRecoveryAttempt = DateTimeOffset.MinValue; return; }
+        if (DateTimeOffset.UtcNow < nextHomeRecoveryAttempt || !Directory.Exists(HomeRecoveryFolder) ||
             !Directory.EnumerateFiles(HomeRecoveryFolder, "*.json").Any()) return;
-        lastHomeRecoveryAttempt = id;
-        if (await CreateHomeSwitcher().RecoverPendingAsync(id, token))
+        // Rate-limit the retry instead of permanently suppressing recovery after
+        // an interrupted ADB command or a transient journal-lock failure.
+        nextHomeRecoveryAttempt = DateTimeOffset.UtcNow.AddSeconds(30);
+        if (await CreateHomeSwitcher().RecoverPendingAsync(id, token) && SelectedDevice?.Id == id)
         {
             ClearLauncherPreview();
             LauncherSummary = "Незавершённая смена HOME отменена; исходный экран восстановлен.";
