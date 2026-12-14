@@ -9,13 +9,14 @@ internal static class AndroidCapabilityTests
         ("Capability scan rejects changed firmware and never uses serial fallback", () => Scan(true, changed: true)),
         ("Capability scan rejects transport replacement with identical firmware", () => Scan(true, replaced: true)),
         ("Capability scan rejects restart when ADB reuses a transport ID", () => Scan(true, restarted: true)),
+        ("Capability scan checks the Android instance when hardware reports a placeholder serial", () => Scan(false, instanceChanged: true)),
         ("Capability scan falls back on legacy output and leaves denied features unknown", () => Scan(false, legacy: true)),
         ("Capability scan refuses unauthorized and ambiguous transports", RefusesTransport),
         ("Capability parsers reject ambiguous HOME and misleading help output", Parsers)
     ];
 
     private static async Task Scan(bool modern, bool changed = false, bool replaced = false, bool legacy = false,
-        bool restarted = false)
+        bool restarted = false, bool instanceChanged = false)
     {
         var fake = new FakeAdb();
         fake.Add(["devices", "-l"], "tv device transport_id:7");
@@ -28,7 +29,8 @@ internal static class AndroidCapabilityTests
             Read(["getprop", "ro.product.manufacturer"], "Xiaomi");
             Read(["getprop", "ro.product.model"], "MIBOX4");
             Read(["getprop", "ro.build.fingerprint"], fingerprint);
-            Read(["getprop", "ro.serialno"], "physical-serial");
+            Read(["getprop", "ro.serialno"], instanceChanged ? "0123456789ABCDEF" : "physical-serial");
+            if (instanceChanged) Read(["getprop", "ro.boot.serialno"], "UNKNOWN");
             Read(["getprop", "ro.product.device"], "oneday");
             Read(["getprop", "ro.product.name"], "oneday");
             Read(["getprop", "ro.boot.hardware.revision"], "");
@@ -46,6 +48,7 @@ internal static class AndroidCapabilityTests
             Read(["cmd", "activity", "get-current-user"], "/system/bin/sh: cmd: not found");
         }
         Read(userCommand, userOutput);
+        Read(["settings", "--user", "0", "get", "secure", "android_id"], "01234567a1b2c3d4");
         Read(["pm", "list", "features"], "feature:android.software.leanback");
         Read(["pm", "list", "packages", "--user", "0"], legacy ? "Permission Denial" : "package:android\npackage:com.google.android.tvlauncher");
         if (legacy) Read(["cmd", "package", "list", "packages", "--user", "0"], "Unknown command");
@@ -91,10 +94,12 @@ internal static class AndroidCapabilityTests
         Read(["cat", "/proc/sys/kernel/random/boot_id"], restarted ? "4d235c7a-4fdb-4574-bb5b-1e7dbf7fef62" :
             legacy ? "Permission denied" : "90cbd69f-98bd-447b-8340-b40fcf884dd2");
         Read(userCommand, userOutput);
+        Read(["settings", "--user", "0", "get", "secure", "android_id"],
+            instanceChanged ? "abcdef0123456789" : "01234567a1b2c3d4");
         fake.Add(["devices", "-l"], replaced ? "tv device transport_id:8" : "tv device transport_id:7");
         fake.Add(["-t", replaced ? "8" : "7", "get-state"], "device");
         var service = new AndroidCapabilities(new AdbClient(fake));
-        if (changed || replaced || restarted)
+        if (changed || replaced || restarted || instanceChanged)
         {
             try { await service.CollectAsync(new("tv", "device", null), default); }
             catch (InvalidOperationException) { fake.Verify(); return; }

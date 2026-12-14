@@ -34,6 +34,7 @@ cleanup() {
     local status=$?
     if [ "$status" -ne 0 ]; then
         if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
+            tail -100 "$log" | sed '/Sending adb public key/d; /qemu\.adb\.pubkey/d' >&2
             for command in 'df -k /data' 'df -P -k /data' 'stat -f -c %a:%S /data'; do
                 timeout 10 "$adb" -s "$serial" shell "$command" >&2 || true
             done

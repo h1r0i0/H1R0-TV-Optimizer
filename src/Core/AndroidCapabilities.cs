@@ -18,6 +18,7 @@ public sealed record AndroidCapabilitySnapshot(string? Manufacturer, string? Mod
     public string? ProductDevice { get; init; }
     public string? ProductName { get; init; }
     public string? HardwareRevision { get; init; }
+    public bool InstanceMarkerObserved { get; init; }
     public IReadOnlyList<AndroidReadRoute> Routes { get; init; } = [];
     public CapabilityEvidence EvidenceFor(string name) =>
         Capabilities.FirstOrDefault(x => x.Name == name)?.Evidence ?? CapabilityEvidence.Unknown;
@@ -108,6 +109,14 @@ public sealed class AndroidCapabilities(AdbClient adb)
             ["am", "get-current-user"], ["cmd", "activity", "get-current-user"],
             ["dumpsys", "activity", "users"]);
         var user = ParseCurrentUser(rawUser);
+        async Task<string?> ReadAndroidId(int? currentUser)
+        {
+            if (currentUser is not int id) return null;
+            var value = await Read("settings", "--user", id.ToString(CultureInfo.InvariantCulture), "get", "secure", "android_id");
+            return value is not null && Regex.IsMatch(value, @"\A[0-9a-f]{16}\z", RegexOptions.IgnoreCase) &&
+                value != "0000000000000000" ? value : null;
+        }
+        var androidId = await ReadAndroidId(user);
         var features = await Probe("package-features", value => AdbClient.Lines(value).Any(x => x.StartsWith("feature:")),
             ["pm", "list", "features"], ["cmd", "package", "list", "features"]);
         Add("android-tv", features is not null && AdbClient.Lines(features).Any(x =>
@@ -169,16 +178,19 @@ public sealed class AndroidCapabilities(AdbClient adb)
         var finalBootId = ParseBootId(await Read("cat", "/proc/sys/kernel/random/boot_id"));
         var userRoute = routes.FirstOrDefault(x => x.Feature == "current-user");
         var finalUser = userRoute is null ? null : ParseCurrentUser(await Read(userRoute.Method.Split(' ')));
+        var finalAndroidId = await ReadAndroidId(finalUser);
         var (_, finalTransportId) = await adb.PinAsync(selected.Id, token);
         if (transportId != finalTransportId || product != finalProduct ||
-            bootId != finalBootId || user != finalUser)
+            bootId != finalBootId || user != finalUser || androidId != finalAndroidId)
             throw new InvalidOperationException("Устройство или пользователь изменились во время проверки. Повторите диагностику.");
-        bool identityObserved = product is { Manufacturer: not null, Model: not null, Fingerprint: not null,
-            Serial: not null } && user is not null;
+        bool instanceMarkerObserved = product.Serial is not null || androidId is not null || bootId is not null;
+        bool identityObserved = product is { Manufacturer: not null, Model: not null, Fingerprint: not null } &&
+            user is not null && instanceMarkerObserved;
         return new(product.Manufacturer, product.Model, product.Fingerprint, sdk, user, identityObserved, method, home, result.AsReadOnly())
         {
             AndroidVersion = androidVersion, BuildDisplay = buildDisplay, ProductDevice = product.Device,
-            ProductName = product.Name, HardwareRevision = product.Revision, Routes = routes.AsReadOnly()
+            ProductName = product.Name, HardwareRevision = product.Revision, InstanceMarkerObserved = instanceMarkerObserved,
+            Routes = routes.AsReadOnly()
         };
     }
 
