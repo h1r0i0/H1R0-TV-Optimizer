@@ -67,6 +67,35 @@
           </ScrollViewer>
         </DockPanel>
       </TabItem>
+      <TabItem Header="Производительность">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <TextBlock Text="До и после оптимизации" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="Три замера, медиана. Оставьте одинаковое приложение на экране и не меняйте нагрузку между измерениями. Это наблюдение, а не гарантия ускорения." TextWrapping="Wrap" Margin="0,6,0,10"/>
+            <WrapPanel>
+              <Button Content="Замер до" Command="{Binding CaptureBaseline}"/>
+              <Button Content="Замер после" Command="{Binding CaptureRepeat}"/>
+              <Button Content="Сбросить" Command="{Binding ResetPerformance}"/>
+            </WrapPanel>
+            <TextBlock Text="{Binding PerformanceNote}" TextWrapping="Wrap" Margin="0,6,0,10" Foreground="{StaticResource Muted}"/>
+            <ItemsControl ItemsSource="{Binding PerformanceRows}">
+              <ItemsControl.ItemTemplate><DataTemplate>
+                <Border Background="{StaticResource Panel}" CornerRadius="7" Padding="12" Margin="0,0,0,6">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                    <UniformGrid Columns="3" Margin="0,8,0,0">
+                      <StackPanel><TextBlock Text="До" Foreground="{StaticResource Muted}"/><TextBlock Text="{Binding Before}" FontSize="18" TextWrapping="Wrap"/></StackPanel>
+                      <StackPanel><TextBlock Text="После" Foreground="{StaticResource Muted}"/><TextBlock Text="{Binding After}" FontSize="18" TextWrapping="Wrap"/></StackPanel>
+                      <StackPanel><TextBlock Text="Разница" Foreground="{StaticResource Muted}"/><TextBlock Text="{Binding Change}" FontSize="18" TextWrapping="Wrap"/></StackPanel>
+                    </UniformGrid>
+                  </StackPanel>
+                </Border>
+              </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="Недоступные или неполные показатели не подменяются нулями. Замеры хранятся только в текущем сеансе." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="Приложения">
         <DockPanel Margin="4">
           <StackPanel DockPanel.Dock="Top">

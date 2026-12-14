@@ -72,6 +72,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 SetReport(null);
                 ClearPlan();
                 ClearLauncherPreview();
+                ClearPerformance();
                 FirmwareReview = "Выберите ТВ и источник профилей.";
             }
             CommandManager.InvalidateRequerySuggested();
@@ -143,6 +144,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         Cancel = new ActionCommand(_ => { active?.Cancel(); return Task.CompletedTask; }, _ => active is not null);
 
         InitializeOptimization();
+        InitializePerformance();
 
         timer.Tick += async (_, _) =>
         {

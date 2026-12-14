@@ -70,6 +70,32 @@ var cases = new (string Name, Func<Task> Run)[]
         Check(!HomeSwitcher.ForegroundMatches(dump, 0, HomeSwitcher.LauncherComponent));
         return Task.CompletedTask;
     }),
+    ("Performance metrics parse available memory, /data and CPU counters", () =>
+    {
+        Check(PerformanceSampler.ParseMemory("MemTotal: 1048576 kB\nMemAvailable: 262144 kB\n") == 256);
+        Check(PerformanceSampler.ParseMemory("MemFree: 999 kB") is null);
+        Check(PerformanceSampler.ParseStorage("Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-1 100000 67232 32768 67% /data") == 32);
+        Check(PerformanceSampler.ParseStorage("Permission denied") is null);
+        var before = PerformanceSampler.ParseCpu("cpu  100 0 0 100 0 0 0 0 99 0\ncpu0 100 0 0 100");
+        var after = PerformanceSampler.ParseCpu("cpu  125 0 0 175 0 0 0 0 999 0");
+        Check(PerformanceSampler.CpuUsage(before, after) == 25);
+        Check(PerformanceSampler.CpuUsage(after, before) is null);
+        Check(PerformanceSampler.CpuUsage(before, before) is null);
+        Check(PerformanceSampler.ParseCpu("cpu 1 2") is null);
+        Check(PerformanceSampler.Median(new double[] { 9, 2, 4 }) == 4);
+        Check(PerformanceSampler.Median(new double[] { 2, 4 }) is null);
+        return Task.CompletedTask;
+    }),
+    ("Performance comparison preserves unavailable values and rejects another firmware", async () =>
+    {
+        var identity = new TvIdentity("Test", "TV", "firmware", "serial", 0);
+        var before = new PerformanceSnapshot(identity, DateTimeOffset.UtcNow, 256, null, 25);
+        var after = before with { CapturedAt = before.CapturedAt.AddSeconds(1), MemoryMiB = 300, CpuPercent = 20 };
+        var rows = PerformanceSampler.Compare(before, after);
+        Check(rows.Count == 3 && rows[1].Change == "Недоступно" && rows[2].Change.EndsWith("п.п."));
+        await Throws<InvalidOperationException>(() => Task.Run(() =>
+            PerformanceSampler.Compare(before, after with { Identity = identity with { Fingerprint = "other" } })));
+    }),
     ("SQLite persists the selected ADB path with Unicode and spaces", async () =>
     {
         var path = Path.Combine(AppContext.BaseDirectory, $"Параметры {Guid.NewGuid():N}.db");
