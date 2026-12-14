@@ -67,10 +67,17 @@ restore() {
 trap 'restore || echo "ERROR: stock HOME restoration failed" >&2' EXIT
 if ! shell cmd package set-home-activity --user "$user" "$target"; then
     result='NO CANDIDATE: Android rejected the HOME command'
-elif [[ "$(resolved)" != "$target" ]] || ! press_home_and_verify "$target" || ! stock_enabled; then
-    result='NO CANDIDATE: stock HOME kept precedence'
 else
-    result='PASS CANDIDATE: HOME switched and stock remained enabled'
+    selected=$(resolved)
+    echo "HOME resolver after selection: $selected"
+    visible=false
+    if press_home_and_verify "$target"; then visible=true; fi
+    echo "HOME key opens H1R0: $visible"
+    if [[ "$selected" != "$target" || "$visible" != true ]] || ! stock_enabled; then
+        result='NO CANDIDATE: stock HOME kept precedence'
+    else
+        result='PASS CANDIDATE: HOME switched and stock remained enabled'
+    fi
 fi
 restore
 trap - EXIT

@@ -53,13 +53,6 @@ while (( SECONDS < deadline )); do
             "$adb" -s "$serial" shell wm size
             "$adb" -s "$serial" shell wm density
             fixture=$(mktemp -d)
-            "$build_tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" \
-                --manifest tests/Tests/AndroidFixture.xml -o "$fixture/unsigned.apk"
-            keytool -genkeypair -keystore "$fixture/test.keystore" -storepass changeit -keypass changeit \
-                -alias fixture -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=H1R0 test fixture'
-            "$build_tools/apksigner" sign --ks "$fixture/test.keystore" --ks-pass pass:changeit \
-                --out "$fixture/fixture.apk" "$fixture/unsigned.apk"
-            "$adb" -s "$serial" install "$fixture/fixture.apk"
             export H1R0_LAUNCHER_KEY_PASSWORD="$(tr -d '-' < /proc/sys/kernel/random/uuid)"
             pwsh -NoProfile -File scripts/Build-Launcher.ps1 -Output "$fixture/H1R0-Launcher.apk" -Keystore "$fixture/launcher.keystore"
             unset H1R0_LAUNCHER_KEY_PASSWORD
@@ -70,6 +63,13 @@ while (( SECONDS < deadline )); do
                 bash scripts/Probe-AndroidTvHome.sh "$adb" "$serial" "$fixture/H1R0-Launcher.apk"
                 exit 0
             fi
+            "$build_tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" \
+                --manifest tests/Tests/AndroidFixture.xml -o "$fixture/unsigned.apk"
+            keytool -genkeypair -keystore "$fixture/test.keystore" -storepass changeit -keypass changeit \
+                -alias fixture -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=H1R0 test fixture'
+            "$build_tools/apksigner" sign --ks "$fixture/test.keystore" --ks-pass pass:changeit \
+                --out "$fixture/fixture.apk" "$fixture/unsigned.apk"
+            "$adb" -s "$serial" install "$fixture/fixture.apk"
             if ! dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial" "$fixture/H1R0-Launcher.apk"; then
                 "$adb" -s "$serial" shell dumpsys activity activities >&2 || true
                 "$adb" -s "$serial" shell dumpsys window windows >&2 || true

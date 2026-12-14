@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       legacy:
-        description: Probe the oldest compatible Android TV images (API 26–29)
+        description: Probe Android TV API 26, 27, 31 and 33
         type: boolean
         default: false
 permissions:
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(inputs.legacy && '["android-26;android-tv;x86","android-27;android-tv;x86","android-28;android-tv;x86","android-29;android-tv;x86"]' || inputs.probe && '["android-30;android-tv;x86","android-34;android-tv;x86","android-36;google-tv;x86_64"]' || '["android-36;android-tv;x86_64"]') }}
+        image: ${{ fromJSON(inputs.legacy && '["android-26;android-tv;x86","android-27;android-tv;x86","android-31;android-tv;x86","android-33;android-tv;x86"]' || inputs.probe && '["android-30;android-tv;x86","android-34;android-tv;x86","android-36;google-tv;x86_64"]' || '["android-36;android-tv;x86_64"]') }}
     env:
       H1R0_TV_IMAGE: ${{ matrix.image }}
       H1R0_HOME_PROBE: ${{ (inputs.probe || inputs.legacy) && '1' || '0' }}
