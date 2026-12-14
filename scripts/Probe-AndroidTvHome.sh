@@ -26,7 +26,19 @@ if ! stock_enabled; then
     exit 0
 fi
 
-"$adb" -s "$serial" install -R --user "$user" "$apk"
+sdk=$(shell getprop ro.build.version.sdk | tr -d '\r')
+[[ "$sdk" =~ ^[0-9]+$ ]]
+if (( sdk < 28 )); then
+    # Oreo has no -R. Only install into a fresh disposable image on which the package is absent.
+    packages=$(shell pm list packages --user "$user" org.h1r0.tv.launcher | tr -d '\r')
+    if grep -Fxq 'package:org.h1r0.tv.launcher' <<< "$packages"; then
+        echo 'Fresh image required: H1R0 Launcher already installed' >&2
+        exit 1
+    fi
+    "$adb" -s "$serial" install --user "$user" "$apk"
+else
+    "$adb" -s "$serial" install -R --user "$user" "$apk"
+fi
 shell cmd package query-activities "${home_args[@]}" |
     tr -d '\r' | awk '/^  Activity #/ || /priority=|packageName=|^[ ]+name=/ { print }'
 
@@ -40,9 +52,8 @@ home_is_visible() {
         END { exit !ok }
     '
 }
-press_home_and_verify() {
+wait_until_visible() {
     local expected=$1
-    shell input keyevent KEYCODE_HOME
     for attempt in 1 2 3 4 5; do
         if home_is_visible "$expected"; then return 0; fi
         sleep 1
@@ -50,8 +61,13 @@ press_home_and_verify() {
     return 1
 }
 
+press_home_and_verify() {
+    shell input keyevent KEYCODE_HOME
+    wait_until_visible "$1"
+}
+
 shell am start -W --user "$user" -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n "$target"
-if ! home_is_visible "$target"; then
+if ! wait_until_visible "$target"; then
     echo 'NO CANDIDATE: preview did not reach foreground'
     exit 0
 fi
