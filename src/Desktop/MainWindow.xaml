@@ -67,6 +67,25 @@
           </ScrollViewer>
         </DockPanel>
       </TabItem>
+      <TabItem Header="Сеть">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4">
+            <Button Content="Проверить сеть выбранного ТВ" Command="{Binding DiagnoseNetwork}" HorizontalAlignment="Left"/>
+            <ItemsControl ItemsSource="{Binding NetworkSections}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="12" Margin="0,6,0,2">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                      <TextBlock Text="{Binding Display}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="Производительность">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">

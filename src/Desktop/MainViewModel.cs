@@ -73,6 +73,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 ClearPlan();
                 ClearLauncherPreview();
                 ClearPerformance();
+                NetworkSections = [];
                 FirmwareReview = "Выберите ТВ и источник профилей.";
             }
             CommandManager.InvalidateRequerySuggested();
