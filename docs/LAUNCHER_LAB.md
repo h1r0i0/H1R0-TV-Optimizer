@@ -77,3 +77,16 @@ Physical HDMI and remote hardware remain unverified.
 - Pending recovery retry was already corrected in ef2cfba. Unlocked reboot diagnostics and rollback were added there as well.
 - Explicit role vs resolver restoration, transport binding, external-role change before rollback, cross-module pending-state protection and actual interruption injection remain open audit findings. No release approval or physical-TV enablement.
 - Next CI results not yet known.
+
+## Role audit follow-up
+
+The resolver and the explicit HOME role are now separate checks. The lab
+requires a single original holder matching the stock package before any
+mutation; implicit/empty or unparseable roles are rejected, not rewritten.
+The original holder is persisted and checked during activation and rollback.
+An externally selected third HOME is rejected before changing stock state.
+Legacy records without role evidence require manual review. A parser test
+covers distinct users, empty and ambiguous role output. New CI is pending.
+This is not complete role-state restoration for all firmware: fallback
+policy, transport identity and cross-module pending-state safety remain
+review items. No physical-device isolation or release approval.

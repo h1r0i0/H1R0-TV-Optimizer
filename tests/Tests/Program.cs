@@ -59,7 +59,8 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
         await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
         var recoveryPath = Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Single();
         var recovery = System.Text.Json.JsonSerializer.Deserialize<HomePreview>(await File.ReadAllBytesAsync(recoveryPath, token))!;
-        Check(recovery.StockState == initialState && !recovery.Pending);
+        Check(recovery.StockState == initialState && !recovery.Pending &&
+            recovery.OriginalRole == stockPackage);
         var reopened = new HomeSwitcher(client, new RecoveryJournal(Path.Combine(folder, "recovery.db")), Path.Combine(folder, "homes"));
         Check(!await reopened.RecoverPendingAsync(serial, token));
         await reopened.RestoreAsync(serial, token);
@@ -164,6 +165,43 @@ var cases = new (string Name, Func<Task> Run)[]
     ("Standard Core build excludes the stock HOME isolation experiment", () =>
     {
         Check(!HomeSwitcher.IsolationLabEnabled);
+        return Task.CompletedTask;
+    }),
+    ("HOME role parser distinguishes explicit holder, empty role and ambiguous dumps", () =>
+    {
+        const string role = """
+            {
+              user_states={
+                user_id=0
+                version=1
+                roles=[
+                  {
+                    name=android.app.role.HOME
+                    fallback_enabled=true
+                    holders=com.google.android.tvlauncher
+                  }
+                ]
+              }
+              user_states={
+                user_id=10
+                roles=[
+                  {
+                    name=android.app.role.HOME
+                    fallback_enabled=true
+                    holders=org.h1r0.tv.launcher
+                  }
+                ]
+              }
+            }
+            """;
+        Check(HomeSwitcher.ParseHomeRole(role, 0) == "com.google.android.tvlauncher");
+        Check(HomeSwitcher.ParseHomeRole(role, 10) == HomeSwitcher.LauncherPackage);
+        Check(HomeSwitcher.ParseHomeRole(role, 1) is null);
+        Check(HomeSwitcher.ParseHomeRole(role.Replace("holders=com.google.android.tvlauncher", ""), 0) == "");
+        Check(HomeSwitcher.ParseHomeRole(role.Replace("holders=com.google.android.tvlauncher",
+            "holders=com.google.android.tvlauncher\nholders=org.h1r0.tv.launcher"), 0) is null);
+        Check(HomeSwitcher.ParseHomeRole(role.Replace("holders=com.google.android.tvlauncher", "holders=bad;id"), 0) is null);
+        Check(HomeSwitcher.ParseHomeRole("Permission denied", 0) is null);
         return Task.CompletedTask;
     }),
     ("HOME stock state parser rejects ambiguous and non-installed records", () =>

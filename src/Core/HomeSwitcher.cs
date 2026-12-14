@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace H1R0.TV;
 
 public sealed record HomePreview(string DeviceId, TvIdentity Identity, string Original, string ApkSha256,
-    int? StockState = null, bool Pending = false);
+    int? StockState = null, bool Pending = false, string? OriginalRole = null);
 
 public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal, string recoveryFolder)
 {
@@ -56,12 +56,17 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         }
         var original = await CurrentHome(id, identity.UserId, token);
         await CheckStock(id, identity, original, token);
+        var originalRole = await ReadHomeRole(id, identity.UserId, token);
+        // An implicit/empty HOME role is not equivalent to an explicit stock
+        // assignment. Until exact restoration is proven, reject that case.
+        if (originalRole != original.Split('/')[0])
+            throw new InvalidOperationException("Исходная роль HOME не назначена явно штатному пакету. Смена заблокирована; настройки не изменены.");
         var hash = await HashFile(apkPath, token);
         await CheckLauncher(id, identity, hash, token);
         // Preview as an ordinary TV app. A HOME-category launch before selecting
         // the default HOME may be replaced by Android with the current stock home.
         await StartAndCheck(id, identity.UserId, LauncherComponent, token, preview: true);
-        return new(id, identity, original, hash);
+        return new(id, identity, original, hash, OriginalRole: originalRole);
     }
 
     public async Task ActivateAsync(HomePreview preview, CancellationToken token)
@@ -73,6 +78,9 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         var path = RecoveryPath(identity);
         if (File.Exists(path)) throw new InvalidOperationException("Сначала завершите ожидающее восстановление.");
         await CheckStock(preview.DeviceId, identity, preview.Original, token);
+        if (preview.OriginalRole != preview.Original.Split('/')[0] ||
+            await ReadHomeRole(preview.DeviceId, identity.UserId, token) != preview.OriginalRole)
+            throw new InvalidOperationException("Исходная роль HOME изменилась или не подтверждена.");
         await CheckLauncher(preview.DeviceId, identity, preview.ApkSha256, token);
         var candidates = await Shell(preview.DeviceId, token, "cmd", "package", "query-activities", "--user", User(identity.UserId),
             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME");
@@ -100,6 +108,8 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
                     throw new InvalidOperationException("Состояние штатного HOME изменилось после подготовки.");
                 await CheckLauncher(preview.DeviceId, identity, preview.ApkSha256, token);
                 await VerifyIdentity(preview.DeviceId, identity, token);
+                if (await ReadHomeRole(preview.DeviceId, identity.UserId, token) != preview.OriginalRole)
+                    throw new InvalidOperationException("Роль HOME изменилась перед отключением штатного пакета.");
 #if H1R0_HOME_LAB
                 await Shell(preview.DeviceId, token, "pm", "disable-user", "--user", User(identity.UserId), LabPackage);
                 if (await ReadStockState(preview.DeviceId, identity, token) != 3)
@@ -178,6 +188,17 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         var identity = await EligibleIdentity(id, token);
         if (identity != snapshot.Identity)
             throw new InvalidOperationException("Устройство, прошивка или пользователь не совпадают с записью восстановления.");
+        if (!TryNormalize(snapshot.Original, out var original) || original == LauncherComponent ||
+            snapshot.OriginalRole != original.Split('/')[0])
+            throw new InvalidDataException("Исходная роль HOME не записана или не подтверждена. Для старой записи требуется ручная проверка; изменения не выполнялись.");
+        var currentRole = await ReadHomeRole(id, identity.UserId, token);
+        var current = await ResolveHome(id, identity.UserId, token);
+        // A missing role can occur after isolation but before assignment. Do
+        // not treat an unrelated HOME selection as an interrupted transaction.
+        bool interruptedEmptyRole = snapshot.Pending && snapshot.StockState is (0 or 1) && currentRole == "";
+        if ((currentRole != snapshot.OriginalRole && currentRole != LauncherPackage && !interruptedEmptyRole) ||
+            (current is not null && current != snapshot.Original && current != LauncherComponent))
+            throw new InvalidOperationException("HOME изменён вне H1R0 или ещё не доступен. Автоматический откат остановлен до изменения пакетов.");
         if (snapshot.StockState is { } originalState)
         {
             await RequireLab(id, identity, snapshot.Original, token);
@@ -195,12 +216,16 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
                 throw new InvalidOperationException("Android не подтвердил исходное состояние штатного пакета.");
         }
         await CheckStock(id, identity, snapshot.Original, token);
-        var current = await ResolveHome(id, identity.UserId, token);
-        if (current is not null && current != snapshot.Original && current != LauncherComponent)
-            throw new InvalidOperationException("HOME изменён вне H1R0. Выберите штатный экран в настройках Android.");
-        // The resolver can still show stock even after Android accepted a different HOME role.
+        // Recheck the role after reenabling stock; the resolver alone is not
+        // proof that Android has restored the original explicit assignment.
+        var roleBeforeRestore = await ReadHomeRole(id, identity.UserId, token);
+        if (roleBeforeRestore != snapshot.OriginalRole && roleBeforeRestore != LauncherPackage &&
+            !(interruptedEmptyRole && roleBeforeRestore == ""))
+            throw new InvalidOperationException("Роль HOME изменилась во время отката; запись сохранена.");
         await SetHome(id, identity, snapshot.Original, token);
         await StartResolvedHome(id, identity.UserId, snapshot.Original, token);
+        if (await ReadHomeRole(id, identity.UserId, token) != snapshot.OriginalRole)
+            throw new InvalidOperationException("Исходная роль HOME не восстановлена; запись сохранена.");
         await VerifyIdentity(id, identity, token);
         File.Delete(path);
     }
@@ -308,18 +333,49 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
         return AdbClient.Lines(result).Count(line => TryNormalize(line, out var value) && value == expected) == 1;
     }
 
+    // Parse only an unambiguous role-service dump for the selected Android
+    // user. Empty string means an explicitly observed role with no holder;
+    // null means unknown/ambiguous format or more than one holder.
+    public static string? ParseHomeRole(string output, int user)
+    {
+        var sections = Regex.Split(output, @"(?m)^[ \t]*user_states=\{[ \t]*\r?$").Skip(1)
+            .Where(section => Regex.IsMatch(section,
+                @"(?m)^[ \t]*user_id=" + User(user) + @"[ \t]*\r?$")).ToArray();
+        if (sections.Length != 1) return null;
+        var role = Regex.Matches(sections[0],
+            @"(?m)^[ \t]*name=android\.app\.role\.HOME[ \t]*\r?\n(?<body>(?:(?![ \t]*[{}][ \t]*\r?$)[^\r\n]*\r?\n)*)[ \t]*\}[ \t]*\r?$");
+        if (role.Count != 1) return null;
+        var body = AdbClient.Lines(role[0].Groups["body"].Value);
+        if (body.Count(x => x is "fallback_enabled=true" or "fallback_enabled=false") != 1 ||
+            body.Any(x => !x.StartsWith("holders=", StringComparison.Ordinal) &&
+                x is not ("fallback_enabled=true" or "fallback_enabled=false")))
+            return null;
+        var holders = body.Where(x => x.StartsWith("holders=", StringComparison.Ordinal)).ToArray();
+        if (holders.Length == 0) return "";
+        if (holders.Length != 1) return null;
+        var package = holders[0]["holders=".Length..];
+        return Regex.IsMatch(package, @"\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\z") ? package : null;
+    }
+
+    private async Task<string> ReadHomeRole(string id, int user, CancellationToken token) =>
+        ParseHomeRole(await Shell(id, token, "dumpsys", "role"), user)
+        ?? throw new InvalidOperationException("Android не подтвердил роль HOME; изменение заблокировано.");
+
     private async Task SetHome(string id, TvIdentity identity, string expected, CancellationToken token)
     {
         await Shell(id, token, "cmd", "package", "set-home-activity", "--user", User(identity.UserId), expected);
         string? actual = null;
+        string? role = null;
+        var expectedRole = expected.Split('/')[0];
         for (int attempt = 0; attempt < 5; attempt++)
         {
             actual = await ResolveHome(id, identity.UserId, token);
-            if (actual == expected) break;
+            role = await ReadHomeRole(id, identity.UserId, token);
+            if (actual == expected && role == expectedRole) break;
             if (attempt < 4) await Task.Delay(TimeSpan.FromMilliseconds(500), token);
         }
-        if (actual != expected)
-            throw new InvalidOperationException($"Android не подтвердил выбранный HOME. Ожидался {expected}, фактически: {actual ?? "не определён"}.");
+        if (actual != expected || role != expectedRole)
+            throw new InvalidOperationException($"Android не подтвердил HOME: ожидается {expected}, resolver={actual ?? "не определён"}, role={role ?? "не определена"}.");
         await VerifyIdentity(id, identity, token);
     }
 
