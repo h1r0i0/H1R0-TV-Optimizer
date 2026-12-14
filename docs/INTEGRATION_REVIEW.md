@@ -10,3 +10,7 @@ Base audited: Codex main c04d8e1; ChatGPT 0913484. No newer Codex commit was vis
 | HOME-02 | Medium | Legacy recovery records without OriginalRole/InstanceHash cannot prove original state. | Preserve record, explain manual review; never auto-fill absent identity evidence. |
 
 Windows build 7f691af passed 48/48; later runs checked separately. No physical device or live provider claim. Findings will be reconciled against Codex's actual commits when visible; this is a point-in-time audit.
+
+## ADB-01 follow-up
+
+Real AndroidPackageDevice and AndroidDnsDevice now create a scoped device under the existing journal lock at the start of each mutation/rollback transaction. Manual and automatic package changes, grouped restoration, DNS apply and DNS restore all use the same pinned transport through final verification and in-operation recovery. No fallback to serial, no re-pin within a transaction. Tests assert missing transport rejects before any write/journal creation, and a disconnected scoped read never retries on serial. This is a code-level improvement, pending CI. ADB server restart / transport-ID reuse, cloned-device identity, and durable recovery identity remain open; the guard does not authorize new physical-device mutations.

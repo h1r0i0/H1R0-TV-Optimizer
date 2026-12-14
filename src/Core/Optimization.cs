@@ -32,6 +32,12 @@ public interface IPackageDevice
 
 public sealed class AndroidPackageDevice(AdbClient adb) : IPackageDevice
 {
+    internal async Task<AndroidPackageDevice> PinAsync(string id, CancellationToken token)
+    {
+        var (pinned, _) = await adb.PinAsync(id, token);
+        return new(pinned);
+    }
+
     public Task<string?> HardwareRevisionAsync(string id, CancellationToken token) => adb.HardwareRevisionAsync(id, token);
 
     public async Task<IReadOnlySet<string>> EnabledPackagesAsync(string id, int userId, bool thirdPartyOnly, CancellationToken token)

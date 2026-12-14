@@ -21,8 +21,29 @@ internal static class OptimizationTests
         ("Automatic optimization uses an exact bundled profile and restores the original state", TestAutomatic),
         ("Last optimization restores in reverse order and can resume after failure", TestGroupedRestore),
         ("Export/import is bounded and duplicate transfers are ignored", TestTransfer),
-        ("A retained HOME record blocks new package writes, including an unreadable legacy record", TestHomeGuard)
+        ("A retained HOME record blocks new package writes, including an unreadable legacy record", TestHomeGuard),
+        ("Real optimizer refuses missing pinned transport before package mutation", TestTransportGuard)
     ];
+
+    private static Task TestTransportGuard() => WithJournal(async (_, journal) =>
+    {
+        var fake = new FakeAdb();
+        fake.Add(["devices", "-l"], "tv device model:TV");
+        var service = new OptimizationService(new AndroidPackageDevice(new AdbClient(fake)), journal);
+        var plan = new OptimizationPlan("tv", new("Test", "TV", "test/fp", "serial", 0),
+            new(FixturePackage, "revision", EnabledState.Default));
+        await ThrowsAsync<InvalidOperationException>(() => service.ApplyAsync(plan, default));
+        Check(journal.List().Count == 0);
+        fake.Verify();
+
+        var scoped = new FakeAdb();
+        scoped.Add(["devices", "-l"], "tv device transport_id:7");
+        scoped.Add(["-t", "7", "get-state"], "device");
+        scoped.Add(["-t", "7", "shell", "getprop", "ro.boot.hardware.revision"], "", 1);
+        var bound = await new AndroidPackageDevice(new AdbClient(scoped)).PinAsync("tv", default);
+        Check(await bound.HardwareRevisionAsync("tv", default) is null);
+        scoped.Verify();
+    });
 
     private static Task TestHomeGuard() => WithJournal(async (path, journal) =>
     {

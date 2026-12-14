@@ -252,6 +252,12 @@ public sealed class RecoveryJournal(string databasePath)
 
 public sealed class OptimizationService(IPackageDevice device, RecoveryJournal journal)
 {
+    // All real writes and their verification use one transport, including
+    // grouped operations. Fake implementations remain injectable for tests.
+    private async Task<OptimizationService> BoundAsync(string id, CancellationToken token) =>
+        device is AndroidPackageDevice android
+            ? new(await android.PinAsync(id, token), journal) : this;
+
     public async Task<AutomaticOptimizationPlan> PlanAutomaticAsync(string deviceId, CancellationToken token,
         AutomaticOptimizationMode mode = AutomaticOptimizationMode.Safe)
     {
@@ -275,8 +281,14 @@ public sealed class OptimizationService(IPackageDevice device, RecoveryJournal j
 
     public async Task ApplyAutomaticAsync(AutomaticOptimizationPlan plan, CancellationToken token)
     {
-        var confirmed = plan.Steps.Select(step => step.Plan).ToArray();
         using var gate = journal.Lock();
+        var scoped = await BoundAsync(plan.DeviceId, token);
+        await scoped.ApplyAutomaticCoreAsync(plan, token);
+    }
+
+    private async Task ApplyAutomaticCoreAsync(AutomaticOptimizationPlan plan, CancellationToken token)
+    {
+        var confirmed = plan.Steps.Select(step => step.Plan).ToArray();
         var current = await PlanAutomaticAsync(plan.DeviceId, token, plan.Mode);
         if (confirmed.Length == 0 || current.Identity != plan.Identity || current.HardwareRevision != plan.HardwareRevision ||
             current.CatalogSha256 != plan.CatalogSha256 || !current.Steps.Select(step => step.Plan).SequenceEqual(confirmed))
@@ -313,7 +325,8 @@ public sealed class OptimizationService(IPackageDevice device, RecoveryJournal j
     public async Task ApplyAsync(OptimizationPlan plan, CancellationToken token)
     {
         using var gate = journal.Lock();
-        await ApplyCoreAsync(plan, token);
+        var scoped = await BoundAsync(plan.DeviceId, token);
+        await scoped.ApplyCoreAsync(plan, token);
     }
 
     private async Task ApplyCoreAsync(OptimizationPlan plan, CancellationToken token, Guid? optimization = null)
@@ -335,13 +348,19 @@ public sealed class OptimizationService(IPackageDevice device, RecoveryJournal j
         using var gate = journal.Lock();
         var entry = journal.List().SingleOrDefault(x => x.Id == id)
             ?? throw new InvalidOperationException("Запись восстановления не найдена.");
-        await RestoreCoreAsync(deviceId, entry, token);
+        var scoped = await BoundAsync(deviceId, token);
+        await scoped.RestoreCoreAsync(deviceId, entry, token);
     }
 
     public async Task RestoreLatestAsync(string deviceId, TvIdentity identity, IReadOnlyList<long> confirmedIds, CancellationToken token)
     {
-        var confirmed = confirmedIds.ToArray();
         using var gate = journal.Lock();
+        var scoped = await BoundAsync(deviceId, token);
+        await scoped.RestoreLatestCoreAsync(deviceId, identity, confirmedIds.ToArray(), token);
+    }
+
+    private async Task RestoreLatestCoreAsync(string deviceId, TvIdentity identity, long[] confirmed, CancellationToken token)
+    {
         await CheckIdentity(deviceId, identity, token);
         var current = journal.LatestOptimization(identity);
         if (confirmed.Length == 0 || !current.Select(entry => entry.Id).SequenceEqual(confirmed))

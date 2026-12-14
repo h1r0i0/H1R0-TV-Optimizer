@@ -4,6 +4,25 @@ internal static class DnsFilteringTests
 {
     public static IEnumerable<(string Name, Func<Task> Run)> Cases =>
     [
+        ("Real DNS transaction rejects missing transport and never falls back to serial", () => WithJournal(async (_, journal) =>
+        {
+            var fake = new FakeAdb();
+            fake.Add(["devices", "-l"], "tv device model:TV");
+            var service = new DnsFiltering(new AndroidDnsDevice(new AdbClient(fake)), journal);
+            var identity = new TvIdentity("Test", "TV", "test/fp", "serial", 0);
+            var plan = new DnsPlan("tv", identity, new(null, null), new("hostname", DnsFiltering.FilterHost));
+            await Rejected(() => service.ApplyAsync(plan, default));
+            Check(journal.ReadDns(identity.Serial) is null);
+            fake.Verify();
+
+            var scoped = new FakeAdb();
+            scoped.Add(["devices", "-l"], "tv device transport_id:7");
+            scoped.Add(["-t", "7", "get-state"], "device");
+            scoped.Add(["-t", "7", "shell", "settings", "get", "global", "private_dns_mode"], "", 1);
+            var bound = await new AndroidDnsDevice(new AdbClient(scoped)).PinAsync("tv", default);
+            await Rejected(() => bound.ReadAsync("tv", default));
+            scoped.Verify();
+        })),
         ("DNS rollback preserves absent settings after a verified change", () => WithJournal(async (path, journal) =>
         {
             var tv = new FakeDns(new(null, null));

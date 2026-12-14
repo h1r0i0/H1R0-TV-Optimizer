@@ -13,6 +13,12 @@ public interface IDnsDevice
 
 public sealed class AndroidDnsDevice(AdbClient adb) : IDnsDevice
 {
+    internal async Task<AndroidDnsDevice> PinAsync(string id, CancellationToken token)
+    {
+        var (pinned, _) = await adb.PinAsync(id, token);
+        return new(pinned);
+    }
+
     public async Task<TvIdentity> IdentifyLabAsync(string id, CancellationToken token)
     {
         var identity = await new AndroidPackageDevice(adb).IdentifyAsync(id, token);
@@ -66,6 +72,10 @@ public sealed class DnsFiltering(IDnsDevice device, RecoveryJournal journal)
 {
     public const string FilterHost = "dns.adguard-dns.com";
 
+    private async Task<DnsFiltering> BoundAsync(string id, CancellationToken token) =>
+        device is AndroidDnsDevice android
+            ? new(await android.PinAsync(id, token), journal) : this;
+
     public async Task<DnsPlan> PrepareAsync(string id, CancellationToken token)
     {
         var identity = await device.IdentifyLabAsync(id, token);
@@ -79,6 +89,12 @@ public sealed class DnsFiltering(IDnsDevice device, RecoveryJournal journal)
     public async Task ApplyAsync(DnsPlan plan, CancellationToken token)
     {
         using var gate = journal.Lock();
+        var scoped = await BoundAsync(plan.DeviceId, token);
+        await scoped.ApplyCoreAsync(plan, token);
+    }
+
+    private async Task ApplyCoreAsync(DnsPlan plan, CancellationToken token)
+    {
         if (await PrepareAsync(plan.DeviceId, token) != plan)
             throw new InvalidOperationException("Устройство или настройки DNS изменились. Проверьте план заново.");
         journal.RequireNoPendingOtherModules(plan.Identity);
@@ -110,6 +126,12 @@ public sealed class DnsFiltering(IDnsDevice device, RecoveryJournal journal)
     public async Task RestoreAsync(string id, CancellationToken token)
     {
         using var gate = journal.Lock();
+        var scoped = await BoundAsync(id, token);
+        await scoped.RestoreSavedCoreAsync(id, token);
+    }
+
+    private async Task RestoreSavedCoreAsync(string id, CancellationToken token)
+    {
         var identity = await device.IdentifyLabAsync(id, token);
         var saved = journal.ReadDns(identity.Serial)
             ?? throw new InvalidOperationException("Для этого устройства нет записи восстановления DNS.");
