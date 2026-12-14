@@ -38,6 +38,31 @@ public sealed partial class AiDiagnostics
 
     public static string Preview(DiagnosticEvidence evidence) => JsonSerializer.Serialize(evidence, Json);
 
+    // Offline, deterministic guidance. No provider, device command or network.
+    // False describes only the collected sample; null remains unknown.
+    public static string AnalyzeLocally(DiagnosticEvidence evidence)
+    {
+        var rows = new (string Name, bool? Signal, string Recommendation)[]
+        {
+            ("ANR", evidence.AnrObserved, "В выборке есть признак зависания приложения. Проверьте повторяемость и обновления конкретного приложения."),
+            ("Watchdog", evidence.WatchdogObserved, "Есть признак срабатывания watchdog. Сопоставьте с журналом, температурой и моментом перезагрузки; причина не установлена."),
+            ("Kernel panic", evidence.KernelPanicReported, "Причина загрузки содержит признак kernel panic. Сохраните локальный отчёт и проверьте официальную поддержку; не перепрошивайте наугад."),
+            ("Свободная ОЗУ < 256 МиБ", evidence.AvailableMemoryUnder256MiB, "Доступной памяти мало по ориентировочному порогу. Повторите замеры при одинаковой нагрузке, проверьте сторонние приложения."),
+            ("Свободное место < 512 МиБ", evidence.FreeStorageUnder512MiB, "Мало свободного места на /data. Проверьте ненужные загрузки и приложения через штатные настройки; не удаляйте системные файлы.")
+        };
+        var positive = rows.Count(row => row.Signal == true);
+        var unknown = rows.Count(row => row.Signal is null);
+        return "Локальный анализ по правилам (без ИИ-провайдера). Данные не отправляются.\n" +
+            $"Признаков в выборке: {positive} из {rows.Length}; неизвестно: {unknown}.\n\n" +
+            string.Join("\n\n", rows.Select(row => row.Name + ": " + (row.Signal switch
+            {
+                true => row.Recommendation,
+                false => "В доступной выборке признак не подтверждён.",
+                null => "Нет достаточных данных; повторите диагностику."
+            }))) +
+            "\n\nЭто не диагноз причины неисправности и не разрешение на изменение системных пакетов.";
+    }
+
     public Task<AiDiagnosticResult> AnalyzeAsync(Uri endpoint, string model, string key, DiagnosticEvidence evidence,
         bool confirmed, CancellationToken token) => AnalyzeAsync(Client, endpoint, model, key, evidence, confirmed, token);
 

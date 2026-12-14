@@ -22,6 +22,21 @@ internal static class AiDiagnosticTests
             var result = await AiDiagnostics.AnalyzeAsync(client, endpoint, "test-model", "test-token", evidence, true, default);
             Check(handler.Count == 1 && result.Findings.Single().Sources.Single() == "anr");
         }),
+        ("Offline diagnostic rules distinguish observed, absent and unknown signals", () =>
+        {
+            var mixed = AiDiagnostics.AnalyzeLocally(new(true, null, false, true, null));
+            Check(mixed.Contains("Признаков в выборке: 2 из 5; неизвестно: 2."));
+            Check(mixed.Contains("Watchdog: Нет достаточных данных"));
+            Check(mixed.Contains("Kernel panic: В доступной выборке признак не подтверждён."));
+            Check(mixed.Contains("Данные не отправляются."));
+            var unknown = AiDiagnostics.AnalyzeLocally(new(null, null, null, null, null));
+            Check(unknown.Contains("Признаков в выборке: 0 из 5; неизвестно: 5."));
+            Check(!unknown.Contains("В доступной выборке признак не подтверждён."));
+            var all = AiDiagnostics.AnalyzeLocally(new(true, true, true, true, true));
+            Check(all.Contains("Признаков в выборке: 5 из 5; неизвестно: 0."));
+            Check(all.Contains("не разрешение на изменение системных пакетов"));
+            return Task.CompletedTask;
+        }),
         ("AI Diagnostics rejects non-catalog sources", () =>
         {
             try

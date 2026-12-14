@@ -20,6 +20,9 @@ public sealed partial class MainViewModel
     public string AiPreview => report?.Evidence is { } evidence
         ? AiDiagnostics.Preview(evidence) : "Сначала соберите диагностику ТВ.";
 
+    public string LocalDiagnosticSummary => report?.Evidence is { } evidence
+        ? AiDiagnostics.AnalyzeLocally(evidence) : "Соберите диагностику ТВ. Локальный анализ не требует подключения к провайдеру.";
+
     public string PackageLookup
     {
         get => packageLookup;

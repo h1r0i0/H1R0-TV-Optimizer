@@ -289,6 +289,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         Notify(nameof(FilteredPackages));
         Notify(nameof(ReportOwner));
         Notify(nameof(AiPreview));
+        Notify(nameof(LocalDiagnosticSummary));
         Notify(nameof(PackageExplanation));
         AiResult = "";
     }

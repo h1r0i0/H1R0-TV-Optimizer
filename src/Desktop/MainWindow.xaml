@@ -154,6 +154,10 @@
       <TabItem Header="AI Diagnostics">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
+            <TextBlock Text="Локальный разбор" FontSize="20" FontWeight="SemiBold"/>
+            <TextBox Text="{Binding LocalDiagnosticSummary, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                     AutomationProperties.Name="Локальный диагностический отчёт" Margin="0,6,0,12"/>
+            <TextBlock Text="Дополнительный анализ через ИИ-провайдера" FontSize="18" FontWeight="SemiBold" Margin="0,4,0,8"/>
             <TextBlock Text="Адрес провайдера Chat Completions"/>
             <TextBox Text="{Binding AiEndpoint, UpdateSourceTrigger=PropertyChanged}" MaxLength="512"
                      AutomationProperties.Name="HTTPS-адрес провайдера"/>
