@@ -80,6 +80,18 @@ internal static class FirmwareProfileTests
                 Check(catalog.Match(new(item.Item1, item.Item2, "unverified/build", "test", 0), null) is null);
             }
         }),
+        ("Priority Mi Box S first generation notes are research-only and never match a different generation", async () =>
+        {
+            var notes = FirmwareObservations.ForModel("Xiaomi", "MIBOX4");
+            Check(notes.Count == 12);
+            Check(notes.SequenceEqual(FirmwareObservations.ForModel("xiaomi", "MDZ-22-AB")));
+            Check(notes.Any(x => x.Package == "com.xiaomi.android.tvsetup.partnercustomizer"));
+            Check(notes.Any(x => x.Package == "com.xiaomi.mitv.updateservice"));
+            Check(FirmwareObservations.ForModel("Xiaomi", "MDZ-28-AA").Count == 0);
+            Check(FirmwareObservations.ForModel("Other", "MIBOX4").Count == 0);
+            var catalog = await FirmwareProfiles.LoadBundledAsync(default);
+            Check(catalog.Match(new("Xiaomi", "MIBOX4", "Xiaomi/oneday/oneday:9/PI/3933:user/release-keys", "test", 0), null) is null);
+        }),
         ("Safe and extended plans preserve required packages and reject missing dependencies", () =>
         {
             var profile = Parse(Sample).Match(new("H1R0", "Test TV", "test/build:1", "fixture", 0), "r2")!;
