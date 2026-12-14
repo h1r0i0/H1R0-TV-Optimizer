@@ -73,7 +73,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 ClearPlan();
                 ClearLauncherPreview();
                 ClearPerformance();
+                NetworkSections = [];
                 FirmwareReview = "Выберите ТВ и источник профилей.";
+                OtaReport = "Выберите локальный ZIP Android OTA.";
             }
             CommandManager.InvalidateRequerySuggested();
         }
@@ -248,7 +250,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         CommandManager.InvalidateRequerySuggested();
         try { await action(operation.Token); }
         catch (OperationCanceledException) { Status = "Операция отменена."; }
-        catch (Exception ex) when (ex is System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or IOException or ArgumentException or InvalidOperationException or TimeoutException or Win32Exception or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or IOException or InvalidDataException or ArgumentException or InvalidOperationException or TimeoutException or Win32Exception or UnauthorizedAccessException)
         {
             SetReport(null);
             Status = ex.Message;

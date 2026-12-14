@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using System.Diagnostics;
 using Microsoft.Win32;
 
 namespace H1R0.TV;
@@ -8,6 +9,60 @@ public sealed partial class MainViewModel
     private string firmwareReview = "Выберите ТВ и источник профилей.";
     private ICommand? importFirmware;
     private ICommand? bundledFirmware;
+    private ICommand? openFirmwareSupport;
+    private ICommand? inspectOta;
+    private string otaReport = "Выберите локальный ZIP Android OTA.";
+    private string otaSha256 = "";
+
+    public string OtaReport { get => otaReport; private set => Set(ref otaReport, value); }
+    public string OtaSha256 { get => otaSha256; set => Set(ref otaSha256, value); }
+
+    public ICommand OpenFirmwareSupport => openFirmwareSupport ??= new ActionCommand(_ => RunAsync(async token =>
+    {
+        var target = SelectedDevice!;
+        var identity = await new AndroidPackageDevice(adb!).IdentifyAsync(target.Id, token);
+        if (SelectedDevice?.Id != target.Id)
+            throw new InvalidOperationException("Выбранное устройство изменилось.");
+        var source = OtaInspector.SupportPage(identity) ?? throw new InvalidOperationException(
+            "В справочнике нет официальной страницы этой модели. Сверьте регион и модель на сайте производителя.");
+        using var browser = Process.Start(new ProcessStartInfo(source.AbsoluteUri) { UseShellExecute = true });
+        Status = "Открыта официальная страница модели. Сверьте регион устройства.";
+    }), _ => ReadyForChange);
+
+    public ICommand InspectOta => inspectOta ??= new ActionCommand(_ => RunAsync(async token =>
+    {
+        var dialog = new OpenFileDialog { Filter = "Архив Android OTA (*.zip)|*.zip", CheckFileExists = true };
+        if (dialog.ShowDialog() != true) return;
+        OtaReport = "Проверка файла…";
+        try
+        {
+            var target = SelectedDevice!;
+            var observed = await OtaInspector.ReadTargetAsync(adb!, target.Id, token);
+            var identity = observed.Identity;
+            var hash = OtaSha256.Trim();
+            var result = await OtaInspector.InspectAsync(dialog.FileName, hash.Length == 0 ? null : hash,
+                observed.Device, identity.Fingerprint, observed.Incremental, token);
+            if (SelectedDevice?.Id != target.Id || await OtaInspector.ReadTargetAsync(adb!, target.Id, token) != observed)
+                throw new InvalidOperationException("Устройство или прошивка изменились. Проверьте файл повторно.");
+            OtaReport = $"ТВ: {identity.Manufacturer} {identity.Model} · ревизия {observed.HardwareRevision ?? "недоступна"}\n" +
+                $"SHA-256: {result.Sha256}\nСверка SHA-256: {OtaMatch(result.ChecksumMatches)}\n" +
+                $"Устройство в метаданных: {OtaMatch(result.DeviceMatches)}\n" +
+                $"Исходная сборка: {OtaMatch(result.BuildMatches)} · исходная версия: {OtaMatch(result.IncrementalMatches)}\n" +
+                $"Тип OTA: {result.OtaType ?? "недоступен"}\nЦелевая сборка: {result.TargetBuild ?? "недоступна"}\n" +
+                "Подпись производителя и совместимость аппаратной ревизии требуют отдельного подтверждения.";
+            Status = "Локальный отчёт OTA сформирован.";
+        }
+        catch
+        {
+            OtaReport = "Проверка OTA прервана.";
+            throw;
+        }
+    }), _ => ReadyForChange);
+
+    private static string OtaMatch(bool? match) => match switch
+    {
+        true => "совпадает", false => "расхождение", null => "нет данных для сверки"
+    };
 
     public string FirmwareReview { get => firmwareReview; private set => Set(ref firmwareReview, value); }
 

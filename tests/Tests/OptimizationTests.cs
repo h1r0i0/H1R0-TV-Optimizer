@@ -57,7 +57,7 @@ internal static class OptimizationTests
         tv.Identity = new("Google", "sdk_google_atv64_x86_64",
             "google/sdk_google_atv64_x86_64/emu64xa:16/BT2A.260319.001/15058170:user/dev-keys", "fixture", 10);
         var plan = await service.PlanAutomaticAsync("tv", default);
-        Check(plan.Steps.Single().Package.Name == FixturePackage && tv.Writes.Count == 0);
+        Check(plan.Steps.Single().Plan.Package.Name == FixturePackage && tv.Writes.Count == 0);
         await ThrowsAsync<InvalidOperationException>(() =>
             service.ApplyAutomaticAsync(plan with { CatalogSha256 = new string('0', 64) }, default));
         tv.HardwareRevision = "changed";
@@ -232,7 +232,7 @@ internal static class OptimizationTests
         public string? HardwareRevision { get; set; }
         public Task<TvIdentity> IdentifyAsync(string id, CancellationToken token) => Task.FromResult(Identity);
         public Task<string?> HardwareRevisionAsync(string id, CancellationToken token) => Task.FromResult(HardwareRevision);
-        public Task<IReadOnlySet<string>> EnabledThirdPartyAsync(string id, int userId, CancellationToken token) =>
+        public Task<IReadOnlySet<string>> EnabledPackagesAsync(string id, int userId, bool thirdPartyOnly, CancellationToken token) =>
             Task.FromResult<IReadOnlySet<string>>(states.Where(pair => pair.Value != EnabledState.DisabledUser)
                 .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal));
         public Task<PackageState> InspectAsync(string id, TvIdentity identity, string package, CancellationToken token)

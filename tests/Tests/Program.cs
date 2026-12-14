@@ -381,6 +381,26 @@ var cases = new (string Name, Func<Task> Run)[]
         }));
         fake.Verify();
     }),
+    ("Network snapshot uses only the selected TV and ignores other networks for validation", async () =>
+    {
+        var fake = new FakeAdb();
+        void Shell(string[] args, string answer, int code = 0) => fake.Add(["-s", "tv", "shell", .. args], answer, code);
+        fake.Add(["-s", "tv", "get-state"], "device");
+        Shell(["ip", "-brief", "address"], "eth0 UP 192.0.2.3/24");
+        Shell(["ip", "-4", "route", "show", "table", "all"], "default via 192.0.2.1 dev eth0");
+        Shell(["ip", "-6", "route", "show", "table", "all"], "Operation not permitted", 1);
+        Shell(["dumpsys", "connectivity"],
+            "Active default network: 10\nNetworkAgentInfo{network{12} [ Capabilities: INTERNET&VALIDATED ]}\n" +
+            "NetworkAgentInfo{network{10} [ Capabilities: INTERNET ]}");
+        Shell(["settings", "get", "global", "private_dns_mode"], "hostname");
+        Shell(["settings", "get", "global", "private_dns_specifier"], "dns.example.test");
+        fake.Add(["-s", "tv", "get-state"], "device");
+        var result = await new NetworkDiagnostics(new(fake)).CollectAsync(new("tv", "device", null), default);
+        Check(result.Single(x => x.Name == "Маршруты IPv6 по умолчанию").Value is null);
+        Check(result.Single(x => x.Name == "Имя провайдера частного DNS").Value == "dns.example.test");
+        Check(result.Single(x => x.Name == "Проверка интернета системой Android").Value!.Contains("не подтвердил"));
+        fake.Verify();
+    }),
     ("Connection lost mid-report", async () =>
     {
         var fake = new FakeAdb();
