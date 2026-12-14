@@ -17,13 +17,22 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
     private readonly AndroidPackageDevice android = new(adb);
     private const string LabStock = "com.google.android.tvlauncher/.MainActivity";
     private const string LabPackage = "com.google.android.tvlauncher";
+#if H1R0_HOME_LAB
+    public const bool IsolationLabEnabled = true;
+#else
+    public const bool IsolationLabEnabled = false;
+#endif
 
     public async Task InstallAsync(string id, string path, CancellationToken token)
     {
+        using var gate = journal.Lock();
         if (!Path.IsPathFullyQualified(path) || !Path.GetExtension(path).Equals(".apk", StringComparison.OrdinalIgnoreCase) ||
             !File.Exists(path) || new FileInfo(path).Length is <= 0 or > 512L * 1024 * 1024)
             throw new ArgumentException("Выберите локальный APK размером до 512 МиБ.");
         var identity = await android.IdentifyAsync(id, token);
+        if (File.Exists(RecoveryPath(identity)))
+            throw new InvalidOperationException("Сначала верните штатный HOME: установка APK заблокирована, пока существует запись восстановления.");
+        await VerifyIdentity(id, identity, token);
         var result = await adb.InstallAsync(id, identity.UserId, path, token);
         await VerifyIdentity(id, identity, token);
         if (!result.Success || !AdbClient.Lines(result.Output).Contains("Success"))
@@ -89,9 +98,15 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
                 await RequireLab(preview.DeviceId, identity, preview.Original, token);
                 if (await ReadStockState(preview.DeviceId, identity, token) != stockState)
                     throw new InvalidOperationException("Состояние штатного HOME изменилось после подготовки.");
+                await CheckLauncher(preview.DeviceId, identity, preview.ApkSha256, token);
+                await VerifyIdentity(preview.DeviceId, identity, token);
+#if H1R0_HOME_LAB
                 await Shell(preview.DeviceId, token, "pm", "disable-user", "--user", User(identity.UserId), LabPackage);
                 if (await ReadStockState(preview.DeviceId, identity, token) != 3)
                     throw new InvalidOperationException("Android не подтвердил отключение штатного HOME.");
+#else
+                throw new InvalidOperationException("Отключение штатного HOME отсутствует в обычной сборке.");
+#endif
             }
             await SetHome(preview.DeviceId, identity, LauncherComponent, token);
             await StartResolvedHome(preview.DeviceId, identity.UserId, LauncherComponent, token);
@@ -201,12 +216,17 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
 
     private async Task RequireLab(string id, TvIdentity identity, string original, CancellationToken token)
     {
+#if H1R0_HOME_LAB
         if (id != "emulator-5554" || identity.UserId != 0 || original != LabStock ||
             identity.Fingerprint != VerifiedFingerprint || identity.Manufacturer != "Google" ||
             identity.Model != "sdk_google_atv64_x86_64" ||
             await Shell(id, token, "getprop", "ro.kernel.qemu") != "1")
             throw new InvalidOperationException("Обратимое отключение штатного HOME разрешено только для точного профиля SDK-эмулятора. Физические ТВ заблокированы.");
         await VerifyIdentity(id, identity, token);
+#else
+        await Task.CompletedTask;
+        throw new InvalidOperationException("Экспериментальная изоляция HOME доступна только в лабораторной сборке тестов.");
+#endif
     }
 
     private async Task<int> ReadStockState(string id, TvIdentity identity, CancellationToken token)

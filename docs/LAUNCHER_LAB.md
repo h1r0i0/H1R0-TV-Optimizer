@@ -69,3 +69,11 @@ https://android.googlesource.com/platform/cts/+/f7679a054c594286f0b2692e69a2d7eb
 This branch includes the main snapshot ebd68dd (Codex batch optimization,
 diagnostics, recovery). No changes are pushed to main by this integration.
 Physical HDMI and remote hardware remain unverified.
+
+## Response to independent audit (main 8469b60)
+
+- Normal Windows Core no longer compiles the stock-disable command. Only the disposable Android TV integration run explicitly builds with H1R0HomeLab=true. The standard test suite asserts isolation is disabled. Production packages must never use this property.
+- APK install shares the recovery lock, rejects installation while a HOME record exists, and activation revalidates the installed APK immediately before isolation.
+- Pending recovery retry was already corrected in ef2cfba. Unlocked reboot diagnostics and rollback were added there as well.
+- Explicit role vs resolver restoration, transport binding, external-role change before rollback, cross-module pending-state protection and actual interruption injection remain open audit findings. No release approval or physical-TV enablement.
+- Next CI results not yet known.

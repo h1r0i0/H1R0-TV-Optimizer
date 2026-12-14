@@ -170,7 +170,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4">
             <TextBlock Text="H1R0 Launcher" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Text="Экспериментальная смена HOME доступна только на точном профиле SDK-эмулятора. При конфликте приоритетов штатный пакет временно отключается с сохранением исходного состояния. На физических ТВ отключение заблокировано." TextWrapping="Wrap" Margin="0,6,0,10"/>
+            <TextBlock Text="В обычной сборке отключение штатного HOME заблокировано. Приоритеты прошивки могут не разрешить смену главного экрана. Экспериментальная изоляция проверяется отдельно на SDK-эмуляторе." TextWrapping="Wrap" Margin="0,6,0,10"/>
             <WrapPanel>
               <Button Content="Установить H1R0 Launcher" Command="{Binding InstallBundledLauncher}"/>
               <Button Content="Установить APK…" Command="{Binding InstallExternalApk}"/>

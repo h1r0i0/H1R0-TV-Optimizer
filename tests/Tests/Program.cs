@@ -161,6 +161,11 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk])
 
 var cases = new (string Name, Func<Task> Run)[]
 {
+    ("Standard Core build excludes the stock HOME isolation experiment", () =>
+    {
+        Check(!HomeSwitcher.IsolationLabEnabled);
+        return Task.CompletedTask;
+    }),
     ("HOME stock state parser rejects ambiguous and non-installed records", () =>
     {
         Check(HomeSwitcher.ParseStockState("  User 0: installed=true hidden=false enabled=0 instant=false") == 0);

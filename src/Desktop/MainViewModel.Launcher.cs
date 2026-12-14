@@ -33,8 +33,8 @@ public sealed partial class MainViewModel
     public ICommand ActivateHome => activateHome ??= new ActionCommand(_ => RunAsync(async token =>
     {
         var preview = launcherPreview!;
-        if (MessageBox.Show("На поддерживаемом SDK-эмуляторе для смены HOME может временно отключиться штатный лаунчер. Его исходное состояние сохранится для восстановления. Продолжить?",
-                "Экспериментальная смена HOME", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (MessageBox.Show("Назначить H1R0 главным экраном, если это поддерживается прошивкой? Обычная сборка не отключает штатный лаунчер.",
+                "Смена HOME", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {
             Status = "Смена HOME отменена.";
             return;

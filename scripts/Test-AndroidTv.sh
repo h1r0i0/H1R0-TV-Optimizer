@@ -70,7 +70,7 @@ while (( SECONDS < deadline )); do
             "$build_tools/apksigner" sign --ks "$fixture/test.keystore" --ks-pass pass:changeit \
                 --out "$fixture/fixture.apk" "$fixture/unsigned.apk"
             "$adb" -s "$serial" install "$fixture/fixture.apk"
-            if ! dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-tv "$adb" "$serial" "$fixture/H1R0-Launcher.apk"; then
+            if ! dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -p:H1R0HomeLab=true -- --android-tv "$adb" "$serial" "$fixture/H1R0-Launcher.apk"; then
                 "$adb" -s "$serial" shell dumpsys activity activities >&2 || true
                 "$adb" -s "$serial" shell dumpsys window windows >&2 || true
                 "$adb" -s "$serial" logcat -d -t 200 AndroidRuntime:E ActivityTaskManager:I '*:S' >&2 || true
