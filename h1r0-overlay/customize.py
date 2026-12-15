@@ -15,42 +15,11 @@ replace(p,'        animations = choices.getBoolean("animations", animations);','
         uniformTiles = choices.getBoolean(H1Appearance.UNIFORM, uniformTiles);
         alwaysShowNames = choices.getBoolean(H1Appearance.NAMES, alwaysShowNames);
         animations = choices.getBoolean("animations", animations);''')
-p=j/"LauncherSettingsActivity.java"
-replace(p,"    private SharedPreferences choices;","    private SharedPreferences choices;\n    private H1Appearance appearance;")
-replace(p,"        Config config = Config.load(this);",'''        Config config = Config.load(this);
-        appearance = new H1Appearance(this, choices, this::changed);
-        TextView saver = findViewById(R.id.h1SaverChoice);
-        TextView preview = findViewById(R.id.h1PreviewChoice);
-        boolean russian = "ru".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
-        saver.setText(russian ? "Заставка и галерея" : "Screensaver & gallery");
-        preview.setText(russian ? "Приложения и предпросмотр" : "Apps & previews");
-        saver.setOnClickListener(v -> appearance.screensaver());
-        preview.setOnClickListener(v -> appearance.previews());''')
-replace(p,"    private void reverseRow(TextView[] views) {",'''    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if(requestCode == H1Appearance.IMPORT && resultCode == RESULT_OK && data != null)
-            appearance.imported(data.getData());
-    }
-
-    private void reverseRow(TextView[] views) {''')
-replace(p,"            Config current = Config.load(this);",'''            SharedPreferences.Editor customReset = choices.edit();
-            for(String key : H1Appearance.KEYS) customReset.remove(key);
-            customReset.apply();
-            Config current = Config.load(this);''')
-replace(p,'        return choices.contains("columns") || choices.contains(Config.ROWS_BELOW_DOCK_KEY)', '''        for(String key : H1Appearance.KEYS) if(choices.contains(key)) return true;
-        return choices.contains("columns") || choices.contains(Config.ROWS_BELOW_DOCK_KEY)''')
-p=root/"res/layout/activity_launcher_settings.xml"
-replace(p,'        <TextView\n            android:id="@+id/reorderChoice"','''        <TextView
-            android:id="@+id/h1SaverChoice"
-            style="@style/SettingsRow"
-            android:layout_marginTop="18dp" />
-        <TextView
-            android:id="@+id/h1PreviewChoice"
-            style="@style/SettingsRow"
-            android:layout_marginTop="10dp" />
-
-        <TextView
-            android:id="@+id/reorderChoice"''')
+shutil.copyfile(Path("h1r0-overlay/LauncherSettingsActivity.java"),j/"LauncherSettingsActivity.java")
+p=j/"MainActivity.java"
+s=p.read_text(encoding="utf-8")
+assert s.count("R.drawable.ic_home_settings_pill")>=1
+p.write_text(s.replace("R.drawable.ic_home_settings_pill","R.drawable.ic_settings"),encoding="utf-8")
 p=j/"ClockScene.java"
 replace(p,"        if (!cfg.clockWallpaper) return;",'''        android.content.SharedPreferences user = H1Appearance.prefs(ctx);
         String mode = user.getString(H1Appearance.MODE, "gallery");
@@ -80,7 +49,7 @@ replace(p,"        if (!cfg.clockWallpaper) return;",'''        android.content.
         if (!cfg.clockWallpaper && !"home".equals(mode)) return;''')
 p=root/"res/values/config.xml"
 s=p.read_text(encoding="utf-8")
-values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"65","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"true","ambient_glow":"true","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"75","clock_glow":"true","always_show_names":"true"}
+values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"50","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"true","ambient_glow":"true","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"90","rows_below_dock":"1","clock_glow":"true","always_show_names":"true"}
 for k,v in values.items():
     pattern=r'(<(bool|integer|string) name="'+re.escape(k)+r'"[^>]*>)[^<]*(</\2>)'
     s,n=re.subn(pattern,lambda m:m.group(1)+v+m.group(3),s,count=1)
@@ -95,3 +64,7 @@ assets=root/"assets/h1r0-gallery"
 assets.mkdir(parents=True,exist_ok=True)
 for f in Path("themes/aerial/wallpapers").glob("*.jpg"):shutil.copyfile(f,assets/f.name)
 assert len(list(assets.glob("*.jpg")))==10
+
+# Verify internal settings no longer use platform alert dialogs.
+assert "AlertDialog" not in (j/"LauncherSettingsActivity.java").read_text(encoding="utf-8")
+assert "AlertDialog.Builder" not in (j/"H1Appearance.java").read_text(encoding="utf-8")
