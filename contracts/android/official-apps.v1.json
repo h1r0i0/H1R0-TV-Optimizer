@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "apps": [
+    {
+      "id": "happ",
+      "packageName": "su.happ.proxyutility",
+      "versionName": "4.13.0",
+      "versionCode": 1773,
+      "minSdk": 24,
+      "apkAbis": ["arm64-v8a", "armeabi-v7a"],
+      "launchMode": "leanback",
+      "activityClass": "su.happ.proxyutility.feature.main.MainActivity",
+      "downloadUrl": "https://github.com/Happ-proxy/happ-android/releases/download/4.13.0/Happ.apk",
+      "redirectHosts": ["release-assets.githubusercontent.com"],
+      "fileSha256": "a43952f87ad400b92dbb6fac43cc7325977d6af12d59dba72ee03d6c0557b8e8",
+      "signerSha256": ["397e98abed03c5f263ffaf4e8a1043b2a59f538b99e75cf152fa05a7e8007d8d"],
+      "maxDownloadBytes": 536870912,
+      "releasePage": "https://github.com/Happ-proxy/happ-android/releases/tag/4.13.0",
+      "helpPage": "https://www.happ.su/main/ru/faq/android-tv"
+    },
+    {
+      "id": "byebyedpi",
+      "packageName": "io.github.romanvht.byedpi",
+      "versionName": "1.8.3",
+      "versionCode": 1830,
+      "minSdk": 21,
+      "apkAbis": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"],
+      "launchMode": "leanback",
+      "activityClass": "io.github.romanvht.byedpi.activities.MainActivity",
+      "downloadUrl": "https://github.com/romanvht/ByeByeDPI/releases/download/v.1.8.3/ByeByeDPI-v1.8.3-universal-release.apk",
+      "redirectHosts": ["release-assets.githubusercontent.com"],
+      "fileSha256": "0bd6671769e17c5363f7e70805deaa62e7c74794beb4913d88434024f6c33bc5",
+      "signerSha256": ["77451075acea406406475d74d459883a49a64051faf32e42f718f3f9777a8dfb"],
+      "maxDownloadBytes": 536870912,
+      "releasePage": "https://github.com/romanvht/ByeByeDPI/releases/tag/v.1.8.3",
+      "helpPage": "https://github.com/romanvht/ByeByeDPI"
+    }
+  ]
+}

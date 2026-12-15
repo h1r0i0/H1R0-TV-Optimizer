@@ -5,10 +5,16 @@ using System.Text.RegularExpressions;
 
 namespace H1R0.TV;
 
-public sealed record ApkManifest(string Package, long Version, string? Split, int MinSdk, string[] Abis, string[] Signers);
+public sealed record ApkManifest(string Package, long Version, string? Split, int MinSdk, string[] Abis, string[] Signers)
+{
+    public string LaunchMode { get; init; } = "unknown";
+}
 public sealed record AndroidAppPlan(string File, string Sha256, string Package, long Version, int MinSdk,
     string Abi, string Signers, int PartCount, long Bytes, long? InstalledVersion, TvIdentity Target,
-    string DeviceId, string TransportId, int DeviceSdk);
+    string DeviceId, string TransportId, int DeviceSdk)
+{
+    public string LaunchMode { get; init; } = "unknown";
+}
 
 public sealed class AndroidApkTools(string aapt2, string java, string apksignerJar)
 {
@@ -45,7 +51,11 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
             throw new InvalidDataException("APK: не удалось подтвердить манифест или сертификат.");
         var abis = AdbClient.Lines(badging).Where(x => x.StartsWith("native-code:"))
             .SelectMany(x => Regex.Matches(x, "'([^']+)'").Select(m => m.Groups[1].Value)).Distinct().Order().ToArray();
-        return new(package, ((long)high << 32) | low, Attr("split"), sdk, abis, signers);
+        var lines = AdbClient.Lines(badging);
+        var launchMode = lines.Any(line => line.StartsWith("leanback-launchable-activity:", StringComparison.Ordinal))
+            ? "leanback"
+            : lines.Any(line => line.StartsWith("launchable-activity:", StringComparison.Ordinal)) ? "mobile" : "unknown";
+        return new(package, ((long)high << 32) | low, Attr("split"), sdk, abis, signers) { LaunchMode = launchMode };
     }
 
     private static async Task<string> Execute(string executable, string[] args, CancellationToken token)
@@ -170,8 +180,14 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
         if (free is null || free * 1048576 < staged.Bytes * 2 + 64 * 1048576)
             throw new InvalidOperationException("Недостаточно места или Android не подтвердил свободное место на /data.");
         if (await device.IdentifyAsync(id, token) != identity) throw new InvalidOperationException("Идентичность ТВ изменилась.");
-        return new(staged.Source, staged.Sha256, apk.Package, apk.Version, manifests.Max(m => m.MinSdk), abi,
-            string.Join(", ", apk.Signers), staged.Paths.Count, staged.Bytes, installed, identity, id, transportId, sdk);
+        var plan = new AndroidAppPlan(staged.Source, staged.Sha256, apk.Package, apk.Version, manifests.Max(m => m.MinSdk), abi,
+            string.Join(", ", apk.Signers), staged.Paths.Count, staged.Bytes, installed, identity, id, transportId, sdk)
+        {
+            LaunchMode = manifests.Any(part => part.LaunchMode == "leanback") ? "leanback" :
+                manifests.Any(part => part.LaunchMode == "mobile") ? "mobile" : "unknown"
+        };
+        OfficialAndroidApps.ValidateKnownRelease(plan);
+        return plan;
     }
 
     internal static (ApkManifest Base, string Abi) ValidateSet(IReadOnlyList<ApkManifest> parts, int sdk, string[] deviceAbis)

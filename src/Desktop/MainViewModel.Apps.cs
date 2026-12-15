@@ -30,11 +30,11 @@ public sealed partial class MainViewModel
         var target = SelectedDevice!;
         var plan = await new AndroidAppManager(adb!, journal, tools, apkHistory).PrepareAsync(target, dialog.FileName, token);
         if (SelectedDevice != target) return;
-        OfficialAndroidApps.ValidateKnownRelease(plan);
         appPlan = plan;
         AppManagerReport = $"ТВ {plan.Target.Model} · Android API {plan.DeviceSdk}\n{plan.Package} · версия {plan.Version} · " +
             $"установлено: {plan.InstalledVersion?.ToString() ?? "нет"}\nminSdk {plan.MinSdk} · ABI {plan.Abi} · частей {plan.PartCount}\n" +
-            $"SHA-256 файла: {plan.Sha256}\nSHA-256 сертификата: {plan.Signers}";
+            $"SHA-256 файла: {plan.Sha256}\nSHA-256 сертификата: {plan.Signers}" +
+            (plan.LaunchMode == "mobile" ? "\nМобильное приложение. Некоторые экраны могут требовать мышь или сенсорный ввод." : "");
         Status = "APK проверен. Сверьте источник и подтвердите установку.";
     }), _ => ReadyForChange);
 

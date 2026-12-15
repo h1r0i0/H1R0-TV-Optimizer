@@ -39,8 +39,9 @@ internal static class AndroidAppManagerTests
             package: name='su.happ.proxyutility' versionCode='1773'
             minSdkVersion:'24'
             native-code: 'arm64-v8a' 'armeabi-v7a'
+            launchable-activity: name='su.happ.proxyutility.Main'
             """, "Signer #1 certificate SHA-256 digest: " + signature);
-        Check(apk.MinSdk == 24 && apk.Version == 1773);
+        Check(apk.MinSdk == 24 && apk.Version == 1773 && apk.LaunchMode == "mobile");
         Check(AndroidAppManager.ValidateSet([apk], 28, ["armeabi-v7a"]).Abi == "armeabi-v7a");
         Reject(() => AndroidAppManager.ValidateSet([apk], 23, ["armeabi-v7a"]));
         Reject(() => AndroidAppManager.ValidateSet([apk], 31, ["x86"]));
@@ -97,10 +98,25 @@ internal static class AndroidAppManagerTests
 
     private static Task Sources()
     {
-        Check(OfficialAndroidApps.AllowedSource(new(OfficialAndroidApps.HappReleases + "/download/4.13.0/Happ.apk")));
-        Check(OfficialAndroidApps.AllowedSource(new("https://github.com/romanvht/ByeByeDPI/releases/download/v.1.8.3/ByeByeDPI-v1.8.3-universal-release.apk")));
-        Check(!OfficialAndroidApps.AllowedSource(new("https://github.com.evil.example/Happ.apk")));
-        Check(!OfficialAndroidApps.AllowedSource(new("http://release-assets.githubusercontent.com/sample")));
+        var apps = OfficialAndroidCatalog.Bundled.Apps;
+        var happ = apps.Single(app => app.Id == "happ");
+        var dpi = apps.Single(app => app.Id == "byebyedpi");
+        Check(happ.AllowsDownload(happ.DownloadUrl) && dpi.AllowsDownload(dpi.DownloadUrl));
+        Check(!happ.AllowsDownload(dpi.DownloadUrl));
+        Check(!happ.AllowsDownload(new("https://github.com.evil.example/Happ.apk")));
+        Check(!happ.AllowsDownload(new("http://release-assets.githubusercontent.com/sample")));
+        Check(!happ.AllowsDownload(new("https://release-assets.githubusercontent.com:8443/sample")));
+        Check(happ.AllowsDownload(new("https://release-assets.githubusercontent.com/sample?ticket=redacted")));
+        Check(happ.VersionCode == 1773 && happ.MinSdk == 24 && happ.ApkAbis.Contains("armeabi-v7a"));
+        var plan = new AndroidAppPlan("demo.apk", happ.FileSha256, happ.PackageName, happ.VersionCode,
+            happ.MinSdk, "armeabi-v7a", happ.SignerSha256.Single(), 1, 200, null,
+            new("Xiaomi", "MIBOX4", "fixture", "fixture", 0), "fixture", "3", 28) { LaunchMode = "leanback" };
+        OfficialAndroidApps.ValidateKnownRelease(plan);
+        Reject(() => OfficialAndroidApps.ValidateKnownRelease(plan with { Signers = new string('a', 64) }));
+        Reject(() => OfficialAndroidApps.ValidateKnownRelease(plan with { Version = 1 }));
+        Reject(() => OfficialAndroidApps.ValidateKnownRelease(plan with { MinSdk = 21 }));
+        using var duplicate = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"schemaVersion":1,"schemaVersion":1,"apps":[]}"""));
+        Reject(() => OfficialAndroidCatalog.Parse(duplicate));
         Check(AndroidAppManager.InstallError("INSTALL_FAILED_UPDATE_INCOMPATIBLE").Contains("Подпись"));
         return Task.CompletedTask;
     }

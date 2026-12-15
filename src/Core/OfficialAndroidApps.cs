@@ -6,50 +6,44 @@ namespace H1R0.TV;
 
 public static class OfficialAndroidApps
 {
-    public const string HappPackage = "su.happ.proxyutility";
-    public const string HappVersion = "4.13.0";
-    public const string HappSha256 = "a43952f87ad400b92dbb6fac43cc7325977d6af12d59dba72ee03d6c0557b8e8";
-    public const string HappSigner = "397e98abed03c5f263ffaf4e8a1043b2a59f538b99e75cf152fa05a7e8007d8d";
-    public const string HappReleases = "https://github.com/Happ-proxy/happ-android/releases";
-    public const string HappHelp = "https://www.happ.su/main/ru/faq/android-tv";
-    public const string ByeByeDpiVersion = "1.8.3";
-    public const string ByeByeDpiPackage = "io.github.romanvht.byedpi";
-    public const string ByeByeDpiSha256 = "0bd6671769e17c5363f7e70805deaa62e7c74794beb4913d88434024f6c33bc5";
-    public const string ByeByeDpiSigner = "77451075acea406406475d74d459883a49a64051faf32e42f718f3f9777a8dfb";
-    private const string ByeByeDpiPath = "/romanvht/ByeByeDPI/releases/download/v.1.8.3/ByeByeDPI-v1.8.3-universal-release.apk";
+    private static OfficialAndroidRelease Happ => OfficialAndroidCatalog.Bundled.Apps.Single(app => app.Id == "happ");
+    private static OfficialAndroidRelease ByeByeDpi => OfficialAndroidCatalog.Bundled.Apps.Single(app => app.Id == "byebyedpi");
 
-    public static Task DownloadHappAsync(string path, CancellationToken token)
-    {
-        return DownloadAsync(new Uri($"{HappReleases}/download/{HappVersion}/Happ.apk"), path, HappSha256, token);
-    }
+    public static string HappPackage => Happ.PackageName;
+    public static string HappVersion => Happ.VersionName;
+    public static string HappSha256 => Happ.FileSha256;
+    public static string HappSigner => string.Join(", ", Happ.SignerSha256);
+    public static string HappHelp => Happ.HelpPage.AbsoluteUri;
+    public static string ByeByeDpiVersion => ByeByeDpi.VersionName;
+    public static string ByeByeDpiPackage => ByeByeDpi.PackageName;
+    public static string ByeByeDpiSha256 => ByeByeDpi.FileSha256;
 
-    public static Task DownloadByeByeDpiAsync(string path, CancellationToken token) =>
-        DownloadAsync(new Uri("https://github.com" + ByeByeDpiPath), path, ByeByeDpiSha256, token);
+    public static Task DownloadHappAsync(string path, CancellationToken token) => DownloadAsync(Happ, path, token);
 
-    private static Task DownloadAsync(Uri source, string path, string digest, CancellationToken token)
+    public static Task DownloadByeByeDpiAsync(string path, CancellationToken token) => DownloadAsync(ByeByeDpi, path, token);
+
+    private static Task DownloadAsync(OfficialAndroidRelease release, string path, CancellationToken token)
     {
         if (!string.Equals(Path.GetExtension(path), ".apk", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Выберите имя файла с расширением APK.");
-        return VerifiedDownload.DownloadAsync(source, path, digest, StagedApks.MaxBytes, AllowedSource, token);
+        return VerifiedDownload.DownloadAsync(release.DownloadUrl, path, release.FileSha256,
+            release.MaxDownloadBytes, release.AllowsDownload, token);
     }
-
-    internal static bool AllowedSource(Uri uri) => uri.Scheme == "https" && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
-        (uri.Host == "github.com" && (uri.AbsolutePath == $"/Happ-proxy/happ-android/releases/download/{HappVersion}/Happ.apk" ||
-            uri.AbsolutePath == ByeByeDpiPath) ||
-            uri.Host == "release-assets.githubusercontent.com");
 
     public static void ValidateKnownRelease(AndroidAppPlan plan)
     {
-        if (plan.Sha256 == HappSha256 && (plan.Package != HappPackage || plan.Signers != HappSigner) ||
-            plan.Sha256 == ByeByeDpiSha256 && (plan.Package != ByeByeDpiPackage || plan.Signers != ByeByeDpiSigner))
-            throw new InvalidDataException("Пакет или сертификат официального APK отличается от ожидаемого.");
+        var release = OfficialAndroidCatalog.Bundled.Apps.FirstOrDefault(app => app.FileSha256 == plan.Sha256);
+        if (release is not null && (plan.Package != release.PackageName || plan.Version != release.VersionCode ||
+            plan.MinSdk != release.MinSdk || plan.PartCount != 1 || plan.LaunchMode != release.LaunchMode ||
+            plan.Signers != string.Join(", ", release.SignerSha256.Order(StringComparer.Ordinal))))
+            throw new InvalidDataException("Пакет, версия, minSdk или сертификат официального APK отличается от каталога.");
     }
 
     public static Task OpenHappAsync(AdbClient adb, Device selected, CancellationToken token) =>
-        OpenClientAsync(adb, selected, HappPackage + "/.feature.main.MainActivity", token);
+        OpenClientAsync(adb, selected, $"{Happ.PackageName}/{Happ.ActivityClass}", token);
 
     public static Task OpenByeByeDpiAsync(AdbClient adb, Device selected, CancellationToken token) =>
-        OpenClientAsync(adb, selected, ByeByeDpiPackage + "/.activities.MainActivity", token);
+        OpenClientAsync(adb, selected, $"{ByeByeDpi.PackageName}/{ByeByeDpi.ActivityClass}", token);
 
     private static async Task OpenClientAsync(AdbClient adb, Device selected, string component, CancellationToken token)
     {
