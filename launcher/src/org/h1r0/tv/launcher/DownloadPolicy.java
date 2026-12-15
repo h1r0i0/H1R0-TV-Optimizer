@@ -53,6 +53,14 @@ final class DownloadPolicy {
         return canonical;
     }
 
+    static String localName(String raw) {
+        String name=raw==null?"":raw.trim();
+        if(name.isEmpty()||name.length()>200||".".equals(name)||"..".equals(name)||name.endsWith(".")||
+            name.indexOf('/')>=0||name.indexOf('\\')>=0||name.matches(".*[\\p{Cntrl}<>:\"|?*].*"))
+            throw new IllegalArgumentException("Invalid filename");
+        return name;
+    }
+
     static java.io.File sharedWithin(java.io.File root, String relative) throws java.io.IOException {
         if (relative != null && !relative.isEmpty() && "Android".equalsIgnoreCase(relative.split("/", -1)[0]))
             throw new IllegalArgumentException("Protected Android directory");

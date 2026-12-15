@@ -16,6 +16,7 @@
   <application android:label="H1R0 Launcher" android:theme="@android:style/Theme.Material.NoActionBar"
       android:banner="@drawable/banner" android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/banner">
     <provider android:name=".DownloadsActivity$LocalApkProvider" android:authorities="org.h1r0.tv.launcher.localapk" android:exported="false" android:grantUriPermissions="true"/>
+    <provider android:name=".FilesActivity$LocalFileProvider" android:authorities="org.h1r0.tv.launcher.files" android:exported="false" android:grantUriPermissions="true"/>
     <activity android:name=".FilesActivity" android:exported="false" android:label="Файлы"/>
     <activity-alias android:name="org.h1r0.tv.launcher.FilesShortcut" android:targetActivity="org.h1r0.tv.launcher.FilesActivity" android:exported="true" android:label="Файлы" android:icon="@drawable/h1_files_icon" android:banner="@drawable/h1_files_icon">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>

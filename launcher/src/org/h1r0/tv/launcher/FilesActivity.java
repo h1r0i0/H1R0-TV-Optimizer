@@ -40,11 +40,11 @@ public final class FilesActivity extends Activity {
     }
     private final ArrayList<Item> items=new ArrayList<>();
     private String rootKey,relative="",selected,pendingRoot,pendingFile;
-    private boolean moving,busy;
+    private boolean moving,busy,selectedDirectory;
     private int page, renderGeneration;
     private TextView title,details;
     private ListView list;
-    private Button copy,move,paste,cancel,up,rootsButton,readButton,next,previous;
+    private Button copy,move,paste,cancel,up,rootsButton,readButton,next,previous,actions,newFolder;
     private boolean readAllowed(){return Build.VERSION.SDK_INT<=28 &&
         checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED;}
     private boolean writeAllowed(){return Build.VERSION.SDK_INT<=28 &&
@@ -78,13 +78,17 @@ public final class FilesActivity extends Activity {
         LinearLayout controls=new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(dp(16),0,0,0);
         details=label("",17);controls.addView(details);
+        actions=button("Действия с файлом",this::itemActions);controls.addView(actions);
+        newFolder=button("Создать папку",this::createFolder);controls.addView(newFolder);
         copy=button("Копировать",()->beginTransfer(false));controls.addView(copy);
         move=button("Переместить",()->beginTransfer(true));controls.addView(move);
         paste=button("Вставить сюда",this::confirmTransfer);controls.addView(paste);
         cancel=button("Отменить перенос",()->{pendingFile=null;pendingRoot=null;selected=null;updateControls();});controls.addView(cancel);
         previous=button("Предыдущая страница",()->{if(page>0){page--;showFolder();}});controls.addView(previous);
         next=button("Следующая страница",()->{page++;showFolder();});controls.addView(next);
-        panes.addView(controls,new LinearLayout.LayoutParams(0,-1,1));
+        android.widget.ScrollView controlScroll=new android.widget.ScrollView(this);
+        controlScroll.setFillViewport(true);controlScroll.addView(controls);
+        panes.addView(controlScroll,new LinearLayout.LayoutParams(0,-1,1));
         outer.addView(panes,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(outer);
         list.setOnItemClickListener((parent,view,position,id)->{
@@ -92,38 +96,46 @@ public final class FilesActivity extends Activity {
             Item item=items.get(position);
             if(rootKey==null){rootKey=item.relative;relative="";page=0;showFolder();}
             else if(item.directory){relative=item.relative;page=0;showFolder();}
-            else {selected=item.relative;updateControls();if(pendingFile==null)copy.requestFocus();}
+            else {selected=item.relative;selectedDirectory=false;updateControls();if(pendingFile==null)actions.requestFocus();}
+        });
+        list.setOnItemLongClickListener((parent,view,position,id)->{
+            if(busy||rootKey==null||position<0||position>=items.size())return false;
+            Item item=items.get(position);selected=item.relative;selectedDirectory=item.directory;
+            updateControls();actions.requestFocus();return true;
         });
         showRoots();
     }
 
-    private LinkedHashMap<String,Root> roots(){
+    private LinkedHashMap<String,Root> roots(){return roots(this);}
+    private static LinkedHashMap<String,Root> roots(android.content.Context ctx){
         LinkedHashMap<String,Root> result=new LinkedHashMap<>();
-        File[] app=getExternalFilesDirs(null);
+        File[] app=ctx.getExternalFilesDirs(null);
         if(app!=null)for(int i=0;i<app.length;i++){
             File path=app[i]; if(path==null)continue;
             try{
                 File canonical=path.getCanonicalFile();
                 if(canonical.isDirectory())result.put(canonical.getPath(),
                     new Root(canonical,i==0?"Файлы H1R0":"Файлы H1R0 на внешнем накопителе "+i,false));
-                if(!readAllowed()||!Environment.isExternalStorageRemovable(path))continue;
+                if(!sharedRead(ctx)||!Environment.isExternalStorageRemovable(path))continue;
                 File pkg=canonical.getParentFile(),data=pkg==null?null:pkg.getParentFile(),android=data==null?null:data.getParentFile();
                 if(pkg==null||data==null||android==null||!"files".equals(canonical.getName())||
-                    !getPackageName().equals(pkg.getName())||!"data".equals(data.getName())||!"Android".equals(android.getName()))continue;
+                    !ctx.getPackageName().equals(pkg.getName())||!"data".equals(data.getName())||!"Android".equals(android.getName()))continue;
                 File volume=android.getParentFile();
                 if(volume!=null&&volume.isDirectory()&&volume.canRead())
                     result.put(volume.getPath(),new Root(volume,"USB / внешний накопитель "+i,true));
             }catch(IOException|RuntimeException ignored){}
         }
-        if(readAllowed())try{
+        if(sharedRead(ctx))try{
             File primary=Environment.getExternalStorageDirectory().getCanonicalFile();
             if(primary.isDirectory()&&primary.canRead())result.put(primary.getPath(),new Root(primary,"Внутренний общий накопитель",true));
         }catch(IOException|RuntimeException ignored){}
         return result;
     }
 
-    private File checked(String key,String path)throws IOException{
-        Root root=roots().get(key);
+    private static boolean sharedRead(android.content.Context ctx){return Build.VERSION.SDK_INT<=28 && ctx.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED;}
+    private File checked(String key,String path)throws IOException{return checked(this,key,path);}
+    private static File checked(android.content.Context ctx,String key,String path)throws IOException{
+        Root root=roots(ctx).get(key);
         if(root==null)throw new IOException("Storage unavailable");
         return root.shared?DownloadPolicy.sharedWithin(root.dir,path):DownloadPolicy.within(root.dir,path);
     }
@@ -220,8 +232,10 @@ public final class FilesActivity extends Activity {
     }
     private void updateControls(){
         boolean transfer=pendingFile!=null;
-        copy.setEnabled(!busy&&!transfer&&selected!=null);
-        move.setEnabled(!busy&&!transfer&&selected!=null);
+        copy.setEnabled(!busy&&!transfer&&selected!=null&&!selectedDirectory);
+        move.setEnabled(!busy&&!transfer&&selected!=null&&!selectedDirectory);
+        actions.setEnabled(!busy&&!transfer&&selected!=null);
+        newFolder.setEnabled(!busy&&rootKey!=null);
         paste.setEnabled(!busy&&transfer&&rootKey!=null);
         cancel.setEnabled(!busy&&transfer);
         up.setEnabled(!busy&&rootKey!=null);
@@ -229,7 +243,145 @@ public final class FilesActivity extends Activity {
         list.setEnabled(!busy);
         details.setText(busy?"Операция с файлом…":transfer?(moving?"Перемещение: ":"Копирование: ")+new File(pendingFile).getName()+
             "\nВыберите папку и нажмите «Вставить сюда».":
-            selected!=null?selected:"OK — открыть папку или выбрать файл.\nСистемные папки защищены.");
+            selected!=null?selected:"OK — открыть папку или выбрать файл. Удержание OK — действия с папкой.\nСистемные папки защищены.");
+    }
+    private void itemActions(){
+        if(busy||selected==null||rootKey==null)return;
+        String[] options=selectedDirectory?new String[]{"Переименовать папку","Удалить пустую папку"}:
+            new String[]{"Открыть файл","Переименовать","Удалить"};
+        new AlertDialog.Builder(this).setTitle(new File(selected).getName()).setItems(options,(d,w)->{
+            if(!selectedDirectory&&w==0)openSelected();
+            else if(w==(selectedDirectory?0:1))renameSelected();
+            else deleteSelected();
+        }).setNegativeButton("Отмена",null).show();
+    }
+    private boolean allowWriteHere(){
+        Root root=roots().get(rootKey);
+        if(root==null){toast("Накопитель недоступен.");return false;}
+        if(!root.shared||writeAllowed())return true;
+        if(Build.VERSION.SDK_INT<=28)requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},WRITE);
+        return false;
+    }
+    private void createFolder(){
+        if(busy||rootKey==null||!allowWriteHere())return;
+        nameDialog("Новая папка","",(name)->{
+            String path=relative.isEmpty()?name:relative+"/"+name;
+            File folder=checked(rootKey,path);
+            if(!folder.mkdir())throw new IOException("Folder not created");
+        });
+    }
+    private void renameSelected(){
+        if(selected==null||!allowWriteHere())return;
+        final String old=selected;
+        nameDialog("Переименовать",new File(old).getName(),name->{
+            File source=checked(rootKey,old);
+            int slash=old.lastIndexOf('/');
+            String target=slash<0?name:old.substring(0,slash+1)+name;
+            File destination=checked(rootKey,target);
+            if(source.equals(destination))return;
+            java.nio.file.Files.move(source.toPath(),destination.toPath());
+        });
+    }
+    private interface NameAction{void run(String name)throws IOException;}
+    private void nameDialog(String title,String value,NameAction action){
+        android.widget.EditText edit=new android.widget.EditText(this);
+        edit.setSingleLine(true);edit.setText(value);edit.setSelectAllOnFocus(true);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(edit)
+            .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        dialog.setOnShowListener(d->{
+            edit.requestFocus();
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                try{
+                    String name=DownloadPolicy.localName(edit.getText().toString());
+                    action.run(name);dialog.dismiss();showFolder();
+                }catch(IOException|RuntimeException ex){edit.setError("Некорректное имя, файл уже есть или нет доступа.");}
+            });
+        });
+        dialog.show();
+    }
+    private void deleteSelected(){
+        if(selected==null||!allowWriteHere())return;
+        final String key=rootKey,path=selected;
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Удалить "+new File(path).getName()+"?")
+            .setMessage("Без корзины. Папка удаляется только если она пуста.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{
+                try{java.nio.file.Files.delete(checked(key,path).toPath());showFolder();}
+                catch(IOException|RuntimeException e){toast("Не удалось удалить. Проверьте доступ и содержимое папки.");}
+            }).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());dialog.show();
+    }
+    private void openSelected(){
+        if(selected==null||selectedDirectory)return;
+        try{
+            android.net.Uri uri=new android.net.Uri.Builder().scheme("content")
+                .authority(getPackageName()+".files").appendPath(rootKey).appendPath(selected).build();
+            File file=LocalFileProvider.file(this,uri);
+            boolean apk=DownloadPolicy.isApk(file.getName(),null);
+            if(apk&&!getPackageManager().canRequestPackageInstalls()){
+                new AlertDialog.Builder(this).setTitle("Разрешение Android")
+                    .setMessage("Разрешите установку из H1R0, затем снова выберите доверенный APK.")
+                    .setNegativeButton("Отмена",null).setPositiveButton("Настройки",(d,w)->{
+                        try{startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:"+getPackageName())));}
+                        catch(RuntimeException e){toast("Настройки установки недоступны.");}
+                    }).show();return;
+            }
+            android.content.Intent intent=new android.content.Intent(apk?android.content.Intent.ACTION_INSTALL_PACKAGE:android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uri,LocalFileProvider.mime(file))
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.setClipData(android.content.ClipData.newRawUri("file",uri));
+            if(apk){
+                new AlertDialog.Builder(this).setTitle("Установить "+file.getName()+"?")
+                    .setMessage("Используйте доверенные APK. Android запросит подтверждение.")
+                    .setNegativeButton("Отмена",null).setPositiveButton("Продолжить",(d,w)->openIntent(intent)).show();
+            }else openIntent(android.content.Intent.createChooser(intent,"Открыть файл"));
+        }catch(IOException|RuntimeException e){toast("Файл недоступен.");}
+    }
+    private void openIntent(android.content.Intent intent){
+        try{startActivity(intent);}catch(RuntimeException e){toast("Нет приложения для этого файла.");}
+    }
+    /** Read-only, non-exported provider, with individual temporary URI grants. */
+    public static final class LocalFileProvider extends android.content.ContentProvider{
+        @Override public boolean onCreate(){return true;}
+        static File file(android.content.Context ctx,android.net.Uri uri)throws IOException{
+            java.util.List<String> parts=uri.getPathSegments();
+            if(!"content".equals(uri.getScheme())||!(ctx.getPackageName()+".files").equals(uri.getAuthority())||
+                parts.size()!=2||uri.getQuery()!=null||uri.getFragment()!=null)throw new IOException("Invalid URI");
+            File file=checked(ctx,parts.get(0),parts.get(1));
+            if(!file.isFile()||!file.canRead())throw new IOException("File unavailable");
+            return file;
+        }
+        static String mime(File f){
+            if(DownloadPolicy.isApk(f.getName(),null))return DownloadPolicy.APK;
+            String name=f.getName();int dot=name.lastIndexOf('.');
+            String value=dot<0?null:android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                name.substring(dot+1).toLowerCase(java.util.Locale.ROOT));
+            return value==null?"application/octet-stream":value;
+        }
+        @Override public String getType(android.net.Uri uri){
+            try{return mime(file(getContext(),uri));}catch(IOException|IllegalArgumentException ex){return null;}
+        }
+        @Override public android.os.ParcelFileDescriptor openFile(android.net.Uri uri,String mode)throws java.io.FileNotFoundException{
+            if(!"r".equals(mode))throw new java.io.FileNotFoundException("Read only");
+            try{return android.os.ParcelFileDescriptor.open(file(getContext(),uri),android.os.ParcelFileDescriptor.MODE_READ_ONLY);}
+            catch(IOException|IllegalArgumentException ex){throw new java.io.FileNotFoundException("File unavailable");}
+        }
+        @Override public android.database.Cursor query(android.net.Uri uri,String[] projection,String selection,String[] args,String order){
+            try{
+                File f=file(getContext(),uri);
+                String[] columns=projection==null?new String[]{android.provider.OpenableColumns.DISPLAY_NAME,android.provider.OpenableColumns.SIZE}:projection;
+                android.database.MatrixCursor cursor=new android.database.MatrixCursor(columns);
+                Object[] values=new Object[columns.length];
+                for(int i=0;i<columns.length;i++){
+                    if(android.provider.OpenableColumns.DISPLAY_NAME.equals(columns[i]))values[i]=f.getName();
+                    if(android.provider.OpenableColumns.SIZE.equals(columns[i]))values[i]=f.length();
+                }
+                cursor.addRow(values);return cursor;
+            }catch(IOException|IllegalArgumentException e){return null;}
+        }
+        @Override public android.net.Uri insert(android.net.Uri uri,android.content.ContentValues values){throw new UnsupportedOperationException();}
+        @Override public int update(android.net.Uri uri,android.content.ContentValues values,String s,String[] a){throw new UnsupportedOperationException();}
+        @Override public int delete(android.net.Uri uri,String s,String[] a){throw new UnsupportedOperationException();}
     }
     private void beginTransfer(boolean moveFile){
         if(busy||selected==null||rootKey==null)return;
@@ -276,7 +428,7 @@ public final class FilesActivity extends Activity {
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==READ)showRoots();
         if(code==63)openNotificationSettings();
-        if(code==WRITE)toast(writeAllowed()?"Доступ предоставлен. Повторите вставку.":"Запись в общие папки не разрешена.");
+        if(code==WRITE)toast(writeAllowed()?"Доступ предоставлен. Повторите действие.":"Запись в общие папки не разрешена.");
     }
     @Override public void onBackPressed(){if(busy){toast("Дождитесь окончания операции с файлом.");return;}
         if(rootKey!=null)goUp();else if(pendingFile!=null){pendingFile=null;pendingRoot=null;updateControls();}

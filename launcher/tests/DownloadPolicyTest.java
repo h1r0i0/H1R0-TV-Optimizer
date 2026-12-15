@@ -32,6 +32,9 @@ public final class DownloadPolicyTest {
         check(DownloadPolicy.progressPercent(1, -1) == -1);
         check(DownloadPolicy.progressPercent(-1, 100) == -1);
         check(DownloadPolicy.progressPercent(Long.MAX_VALUE - 1, Long.MAX_VALUE) == 99);
+        check(DownloadPolicy.localName("Мои файлы.txt").equals("Мои файлы.txt"));
+        for(String bad:new String[]{"","..",".","a/b","a\\b","a:b","a?b","foo."})
+            reject(()->DownloadPolicy.localName(bad));
         java.io.File root = java.nio.file.Files.createTempDirectory("h1-apk-root").toFile();
         try {
             check(DownloadPolicy.within(root, "").equals(root.getCanonicalFile()));

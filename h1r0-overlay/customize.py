@@ -165,6 +165,7 @@ if (root/"java/org/h1r0/tv/launcher/DownloadsActivity.java").exists():
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />''')
     replace(p,'    </application>',
         '''        <provider android:name="org.h1r0.tv.launcher.DownloadsActivity$LocalApkProvider" android:authorities="${applicationId}.localapk" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name="org.h1r0.tv.launcher.FilesActivity$LocalFileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true" />
         <activity android:name="org.h1r0.tv.launcher.FilesActivity" android:exported="false" />
         <activity-alias android:name="org.h1r0.tv.launcher.FilesShortcut" android:targetActivity="org.h1r0.tv.launcher.FilesActivity" android:exported="true" android:label="Файлы" android:icon="@drawable/h1_files_icon" android:banner="@drawable/h1_files_icon">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
