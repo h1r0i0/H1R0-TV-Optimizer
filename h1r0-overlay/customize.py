@@ -1,6 +1,7 @@
 from pathlib import Path
 import os, re, shutil
 from xml.dom import minidom
+import library_grid
 root=Path("launcher/app/src/main")
 j=root/"java/com/gathin/tvhome"
 def replace(path,old,new):
@@ -175,6 +176,7 @@ p=j/"AppAdapter.java"
 replace(p,'if (pkg.equals(ctx.getPackageName()) || !ri.activityInfo.exported','if (pkg.equals(ctx.getPackageName()) || H1Appearance.alternateHome(pkg) || !ri.activityInfo.exported')
 p=j/"AppLibraryDialog.java"
 replace(p,'if (!pkg.equals(self) && !LibraryApps.excludedFromCatalog(excludedApps, pkg)','if (!pkg.equals(self) && !H1Appearance.alternateHome(pkg) && !LibraryApps.excludedFromCatalog(excludedApps, pkg)')
+library_grid.apply(p, replace)
 p=j/"MainActivity.java"
 replace(p,'        if (handleSettingsKey(event)) return true;', '''        if (!reordering && openPopup == null && cardPrompt == null &&
                 event.getKeyCode() == KeyEvent.KEYCODE_ALL_APPS) {

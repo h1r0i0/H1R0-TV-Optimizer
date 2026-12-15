@@ -35,7 +35,7 @@ jobs:
           "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
           cd upstream/launcher
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease -PlauncherApplicationId=com.h1r0.tvhome.codexpreview --no-daemon --console=plain
+          ./gradlew testReleaseUnitTest assembleRelease -PlauncherApplicationId=com.h1r0.tvhome.atlaspreview --no-daemon --console=plain
       - name: Save unit test results
         if: always()
         uses: actions/upload-artifact@v4

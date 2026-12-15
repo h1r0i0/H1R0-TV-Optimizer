@@ -93,7 +93,8 @@ final class H1Appearance {
         return "com.gathin.tvhome".equals(pkg) || "com.google.android.tvlauncher".equals(pkg)
             || "com.h1r0.tvhome.preview".equals(pkg) || "com.h1r0.tvhome.v2polish".equals(pkg)
             || "com.h1r0.tvhome.v2refined".equals(pkg) || "com.h1r0.tvhome.v2refined2".equals(pkg)
-            || "com.h1r0.tvhome.codexpreview".equals(pkg) || "org.h1r0.tv.launcher".equals(pkg);
+            || "com.h1r0.tvhome.codexpreview".equals(pkg) || "com.h1r0.tvhome.atlaspreview".equals(pkg)
+            || "org.h1r0.tv.launcher".equals(pkg);
     }
     private int categoryIcon(String name){
         if(name.equals(t("Главный экран","Home screen")))return R.drawable.h1_ic_home;
@@ -108,7 +109,7 @@ final class H1Appearance {
         first=null; focusedLabel=""; screenTitle=title; galleryPage=false; wifiPage=false;
         shell=new LinearLayout(host);shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(new android.graphics.drawable.GradientDrawable(
-          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xFF22262F,0xFF0C0D12}));
+          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xFF261F3B,0xFF100D1B}));
         shell.setPadding(dp(42),dp(25),dp(42),dp(20));
         TextView brand=label("H1R0  /  TV",12,0xFF9CAAC4);brand.setLetterSpacing(0.18f);
         shell.addView(brand);
@@ -123,7 +124,7 @@ final class H1Appearance {
         scroll.addView(left,new android.widget.ScrollView.LayoutParams(-1,-2));
         body.addView(scroll,new LinearLayout.LayoutParams(0,-1,wide?1f:1.55f));
         detail=new LinearLayout(host);detail.setOrientation(LinearLayout.VERTICAL);
-        detail.setPadding(dp(24),dp(20),dp(24),dp(20));detail.setBackground(shape(0x663B414D,0x335E6574,20));
+        detail.setPadding(dp(24),dp(20),dp(24),dp(20));detail.setBackground(shape(0x70504868,0x447F71A7,20));
         LinearLayout.LayoutParams side=new LinearLayout.LayoutParams(0,-1,1f);side.leftMargin=dp(22);
         if(!wide)body.addView(detail,side);
         TextView sideTitle=label(t("ПОДРОБНОСТИ","DETAILS"),12,0xFF9CAAC4);sideTitle.setLetterSpacing(0.12f);detail.addView(sideTitle);
@@ -161,12 +162,12 @@ final class H1Appearance {
         final TextView val=label(value,14,0xFFB9C1D0);val.setMaxLines(2);
         val.setGravity(android.view.Gravity.END);val.setVisibility(value.isEmpty()?View.GONE:View.VISIBLE);
         item.addView(val,new LinearLayout.LayoutParams(dp(108),-2));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(49));lp.bottomMargin=dp(7);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(43));lp.bottomMargin=dp(6);
         left.addView(item,lp);if(first==null)first=item;
         item.setOnFocusChangeListener((v,on)->{
-            item.setBackground(shape(on?0xFFF0F2F6:0x382F3540,on?0xFFFCFCFF:0,12));
-            title.setTextColor(on?0xFF171B22:0xFFF4F6FC);
-            val.setTextColor(on?0xFF3C4553:0xFFB9C1D0);
+            item.setBackground(shape(on?0xFF514278:0x382F3540,on?0xFFD8C5FF:0,12));
+            title.setTextColor(0xFFF4F6FC);
+            val.setTextColor(on?0xFFE7DCFF:0xFFB9C1D0);
             if(on){
                 focusedLabel=name;detailHeading.setText(name);hint.setText(desc);
                 detailIcon.setVisibility(glyph!=0?View.VISIBLE:View.GONE);
