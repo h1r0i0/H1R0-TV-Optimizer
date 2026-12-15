@@ -136,6 +136,9 @@ replace(p,'heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f);','heroName.set
 # Reserve the first screen for the shelf and the dock. The existing grid still scrolls on Down.
 replace(p,'float y = dockTopInRoot - 14 * density - 26 * density - hero.getHeight();',
     'float y = Math.max(0f, Math.min(92 * density, dockTopInRoot - hero.getHeight() - 24 * density));')
+replace(p,'            int gridRows = itemH * rowsBelowDock;',
+    '''            int gridRows = itemH * rowsBelowDock;
+            if (rowsBelowDock == 0) gridRows -= (int) (24 * density);''')
 # One composition uses the local app artwork already resolved by the launcher.
 replace(p,'new int[]{0xD1060406, 0x59060406, 0x00060406}',
     'new int[]{0xE0100B24, 0x68191232, 0x101C123A}')
@@ -152,6 +155,14 @@ replace(p,'static final float TITLE_ROOM_DP = 104;','static final float TITLE_RO
 
 # Own Wi-Fi screen on Android 9; the OS remains responsible for authentication.
 p=root/"AndroidManifest.xml"
+if (root/"java/org/h1r0/tv/launcher/DownloadsActivity.java").exists():
+    replace(p,'    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
+        '''    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />''')
+    replace(p,'    </application>',
+        '''        <activity android:name="org.h1r0.tv.launcher.DownloadsActivity" android:exported="false" />
+    </application>''')
 replace(p,'android:label="@string/dream_name"', 'android:label="H1R0 TV — Галерея"')
 replace(p,'    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />','''    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />

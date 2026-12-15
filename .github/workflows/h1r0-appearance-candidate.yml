@@ -1,6 +1,11 @@
 name: H1R0 TV appearance candidate
 on:
   workflow_dispatch:
+    inputs:
+      home_candidate:
+        description: Build the Home-enabled Mi Box candidate
+        type: boolean
+        default: false
   push:
     branches: [chatgpt/launcher-home-fix]
     paths: ['h1r0-overlay/**', '.github/workflows/h1r0-appearance-candidate.yml']
@@ -10,6 +15,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      H1R0_PREVIEW_ONLY: ${{ inputs.home_candidate && '0' || '1' }}
+      H1R0_APPLICATION_ID: ${{ inputs.home_candidate && 'com.h1r0.tvhome.h1r0home' || 'com.h1r0.tvhome.gallerypreview' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,14 +36,17 @@ jobs:
       - name: Apply H1R0 overlay
         run: |
           cp -r project/h1r0-overlay upstream/
+          target=upstream/launcher/app/src/main/java/org/h1r0/tv/launcher
+          mkdir -p "$target"
+          cp project/launcher/src/org/h1r0/tv/launcher/{DownloadsActivity,DownloadPolicy}.java "$target/"
           cd upstream
-          H1R0_PREVIEW_ONLY=1 python3 h1r0-overlay/customize.py
+          python3 h1r0-overlay/customize.py
       - name: Build and unit test
         run: |
           "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
           cd upstream/launcher
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease -PlauncherApplicationId=com.h1r0.tvhome.gallerypreview --no-daemon --console=plain
+          ./gradlew testReleaseUnitTest assembleRelease "-PlauncherApplicationId=$H1R0_APPLICATION_ID" --no-daemon --console=plain
       - name: Save unit test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -55,10 +66,12 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree candidate/H1R0-TV-CodexPreview.apk AndroidManifest.xml > candidate/manifest.txt
           python3 - <<'PY'
           from pathlib import Path
+          import os
           import re
 
           parents = []
           manifest_seen = False
+          home_filter_seen = False
           for line in Path('candidate/manifest.txt').read_text().splitlines():
               node = re.match(r'^(\s*)E: ([\w-]+)', line)
               if node:
@@ -70,9 +83,11 @@ jobs:
               elif (parents and parents[-1][1] == 'category'
                     and any(tag == 'intent-filter' for _, tag in parents)
                     and '"android.intent.category.HOME"' in line):
-                  raise SystemExit('Preview APK can handle HOME')
+                  home_filter_seen = True
           if not manifest_seen:
               raise SystemExit('Unable to verify preview manifest')
+          if home_filter_seen != (os.environ['H1R0_PREVIEW_ONLY'] == '0'):
+              raise SystemExit('APK HOME eligibility does not match the requested build')
           PY
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/H1R0-TV-CodexPreview.apk > candidate/APK_INFO.txt
           cat candidate/APK_INFO.txt

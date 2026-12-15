@@ -94,7 +94,8 @@ final class H1Appearance {
             || "com.h1r0.tvhome.preview".equals(pkg) || "com.h1r0.tvhome.v2polish".equals(pkg)
             || "com.h1r0.tvhome.v2refined".equals(pkg) || "com.h1r0.tvhome.v2refined2".equals(pkg)
             || "com.h1r0.tvhome.codexpreview".equals(pkg) || "com.h1r0.tvhome.atlaspreview".equals(pkg)
-            || "com.h1r0.tvhome.shelfpreview".equals(pkg) || "com.h1r0.tvhome.gallerypreview".equals(pkg) || "org.h1r0.tv.launcher".equals(pkg);
+            || "com.h1r0.tvhome.shelfpreview".equals(pkg) || "com.h1r0.tvhome.gallerypreview".equals(pkg)
+            || "com.h1r0.tvhome.h1r0home".equals(pkg) || "org.h1r0.tv.launcher".equals(pkg);
     }
     private int categoryIcon(String name){
         if(name.equals(t("Главный экран","Home screen")))return R.drawable.h1_ic_home;
@@ -215,7 +216,8 @@ final class H1Appearance {
         row(t("Обновления","Updates"),"›",t("Открывает штатное меню обновлений приставки.","Opens the device's update settings."),
             ()->openSystem("android.settings.SYSTEM_UPDATE_SETTINGS"));
         row(t("Информация об устройстве","Device information"),"›",t("Модель, Android и версия сборки.","Model, Android version and build."),()->enter(this::deviceInfo));
-        row(t("Восстановление","Recovery"),"›",t("Сброс оформления и штатный выбор HOME.","Reset appearance and Android Home selection."),()->enter(this::recovery));
+        row(t("Загрузки","Downloads"),"›",t("Открывает загрузки Android или папку загрузок в браузере.","Open Android downloads or the browser's downloads."),this::downloads);
+        row(t("Восстановление","Recovery"),"›",t("Сброс оформления и настройки приставки.","Reset appearance and open device settings."),()->enter(this::recovery));
         focus();
     }
     private void openSystem(String action){open(SystemSettings.intent(host, action));}
@@ -304,9 +306,19 @@ final class H1Appearance {
                 e.apply();changed.run();back();
             });row(t("Отмена","Cancel"),"","",()->back());focus();
         }));
-        row(t("Главный лаунчер Android","Android default launcher"),"›",t("Открывает системный выбор главного экрана.","Opens Android's Home selection."),()->open(new Intent(host,HomeSettingsActivity.class)));
         row(t("Настройки приставки","Device settings"),"›",t("Открывает системные настройки Android.","Opens Android system settings."),()->open(SystemSettings.intent(host,android.provider.Settings.ACTION_SETTINGS)));
         focus();
+    }
+
+    private void downloads(){
+        Intent h1r0 = new Intent().setClassName(host, "org.h1r0.tv.launcher.DownloadsActivity");
+        if(h1r0.resolveActivity(host.getPackageManager())!=null){open(h1r0);return;}
+        Intent androidDownloads = new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS);
+        android.content.ComponentName target = androidDownloads.resolveActivity(host.getPackageManager());
+        if(target!=null && !target.getClassName().contains("Stub")){open(androidDownloads);return;}
+        Intent browser=host.getPackageManager().getLeanbackLaunchIntentForPackage("com.tcl.browser");
+        if(browser!=null){open(browser);return;}
+        toast(t("Открой загрузки в установленном браузере","Open downloads in your browser"));
     }
 
     static final int WIFI_PERMISSION=7602;
