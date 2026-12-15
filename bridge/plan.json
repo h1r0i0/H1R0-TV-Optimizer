@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "operations": [
+    "devices",
+    "connect",
+    "model",
+    "firmware",
+    "home",
+    "memory"
+  ]
+}
