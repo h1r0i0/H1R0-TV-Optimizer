@@ -1,4 +1,5 @@
 package com.gathin.tvhome;
+import org.h1r0.tv.launcher.H1Glass;
 
 import android.app.Activity;
 import android.content.Context;
@@ -104,8 +105,7 @@ final class H1Appearance {
         nextImagePage();
         first=null; focusedLabel=""; screenTitle=title; galleryPage=false; wifiPage=false;
         shell=new LinearLayout(host);shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackground(new android.graphics.drawable.GradientDrawable(
-          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xFF261F3B,0xFF100D1B}));
+        shell.setBackground(H1Glass.stage());
         shell.setPadding(dp(42),dp(25),dp(42),dp(20));
         TextView brand=label("H1R0  /  TV",12,0xFF9CAAC4);brand.setLetterSpacing(0.18f);
         shell.addView(brand);
@@ -152,7 +152,7 @@ final class H1Appearance {
     private void row(String name,String value,String desc,Runnable action){
         LinearLayout item=new LinearLayout(host);item.setGravity(android.view.Gravity.CENTER_VERTICAL);
         item.setPadding(dp(14),dp(5),dp(14),dp(5));item.setBackground(tile(false));
-        item.setFocusable(true);item.setClickable(true);item.setTag(name);item.setContentDescription(name+" "+value);
+        item.setFocusableInTouchMode(true);item.setClickable(true);item.setTag(name);item.setContentDescription(name+" "+value);
         final int glyph=categoryIcon(name);
         if(glyph!=0){
             ImageView icon=new ImageView(host);icon.setImageResource(glyph);icon.setColorFilter(0xFFFFFFFF);

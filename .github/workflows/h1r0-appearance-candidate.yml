@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 25
     env:
       H1R0_PREVIEW_ONLY: ${{ inputs.home_candidate && '0' || '1' }}
-      H1R0_APPLICATION_ID: ${{ inputs.home_candidate && 'com.h1r0.tvhome.h1r0home' || 'com.h1r0.tvhome.visualp0b' }}
+      H1R0_APPLICATION_ID: ${{ inputs.home_candidate && 'com.h1r0.tvhome.h1r0home' || 'com.h1r0.tvhome.visualp0c' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +43,7 @@ jobs:
           cp -r project/h1r0-overlay upstream/
           target=upstream/launcher/app/src/main/java/org/h1r0/tv/launcher
           mkdir -p "$target"
-          cp project/launcher/src/org/h1r0/tv/launcher/{DownloadsActivity,DownloadPolicy,FilesActivity,BrowserDownloadListener}.java "$target/"
+          cp project/launcher/src/org/h1r0/tv/launcher/{DownloadsActivity,DownloadPolicy,FilesActivity,BrowserDownloadListener,H1Glass}.java "$target/"
           cp project/launcher/res/drawable/h1_files_icon.xml upstream/launcher/app/src/main/res/drawable/
           cd upstream
           python3 h1r0-overlay/customize.py

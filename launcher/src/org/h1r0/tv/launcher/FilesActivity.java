@@ -54,9 +54,8 @@ public final class FilesActivity extends Activity {
         super.onCreate(state);
         LinearLayout outer=new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setPadding(dp(24),dp(16),dp(24),dp(16));
-        outer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{0xff1d192e,0xff10121b,0xff101016}));
+        outer.setPadding(dp(40),dp(24),dp(40),dp(24));
+        outer.setBackground(H1Glass.stage());
         title=label("Файлы",26);
         outer.addView(title);
         LinearLayout bar=new LinearLayout(this);
@@ -74,9 +73,11 @@ public final class FilesActivity extends Activity {
         list.setDivider(null);
         list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         list.setSelector(surface(0xff514272,0xffd8c5ff));
+        list.setPadding(dp(10),dp(6),dp(10),dp(6));
+        list.setBackground(H1Glass.surface(0x9628203a,0x457f71a7,dp(20),dp(1),false));
         panes.addView(list,new LinearLayout.LayoutParams(0,-1,2));
         LinearLayout controls=new LinearLayout(this);
-        controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(dp(16),0,0,0);
+        controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(dp(14),dp(8),dp(14),dp(12));
         details=label("",17);controls.addView(details);
         actions=button("Действия с файлом",this::itemActions);controls.addView(actions);
         newFolder=button("Создать папку",this::createFolder);controls.addView(newFolder);
@@ -88,7 +89,10 @@ public final class FilesActivity extends Activity {
         next=button("Следующая страница",()->{page++;showFolder();});controls.addView(next);
         android.widget.ScrollView controlScroll=new android.widget.ScrollView(this);
         controlScroll.setFillViewport(true);controlScroll.addView(controls);
-        panes.addView(controlScroll,new LinearLayout.LayoutParams(0,-1,1));
+        controlScroll.setBackground(H1Glass.surface(0x9628203a,0x457f71a7,dp(20),dp(1),false));
+        LinearLayout.LayoutParams sidebar=new LinearLayout.LayoutParams(0,-1,1);
+        sidebar.leftMargin=dp(16);
+        panes.addView(controlScroll,sidebar);
         outer.addView(panes,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(outer);
         list.setOnItemClickListener((parent,view,position,id)->{
@@ -441,7 +445,7 @@ public final class FilesActivity extends Activity {
         state.addState(new int[]{android.R.attr.state_focused},surface(0xff514272,0xffe6d9ff));
         state.addState(new int[]{},surface(0xff29243a,0xff454057));b.setBackground(state);
         b.setFocusable(true);b.setOnClickListener(v->action.run());return b;}
-    private GradientDrawable surface(int fill,int border){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(12));d.setStroke(dp(2),border);return d;}
+    private GradientDrawable surface(int fill,int border){return H1Glass.surface(fill,border,dp(12),dp(2),false);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private static String size(long n){return n<1048576?(n/1024)+" КиБ":(n/1048576)+" МиБ";}
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}

@@ -440,9 +440,13 @@ public final class DownloadsActivity extends Activity {
         return b;
     }
     private GradientDrawable surface(boolean focused) {
+        if (!light) {
+            return H1Glass.surface(focused ? 0xff514272 : 0xbb28203a,
+                focused ? 0xffe6d9ff : 0x45b3a5db, dp(14),dp(focused ? 2 : 1),false);
+        }
         GradientDrawable d = new GradientDrawable(); d.setCornerRadius(dp(12));
-        d.setColor(light ? (focused ? 0xffc9c4da : 0x68ffffff) : (focused ? 0xff555162 : 0xff302e3c));
-        d.setStroke(dp(focused ? 3 : 1), focused ? (light ? 0xff635a7b : 0xffe8e4f2) : (light ? 0x33716d80 : 0x30ffffff));
+        d.setColor(focused ? 0xffc9c4da : 0x68ffffff);
+        d.setStroke(dp(focused ? 3 : 1), focused ? 0xff635a7b : 0x33716d80);
         return d;
     }
     private TextView text(String value, int size, boolean bold) {

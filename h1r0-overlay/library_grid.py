@@ -34,7 +34,7 @@ def apply(path, replace):
     }
 
     private android.graphics.drawable.StateListDrawable focusSurface(int base) {
-        return H1Glass.card(base, dp(14), dp(2), reducedMotion);
+        return org.h1r0.tv.launcher.H1Glass.card(base, dp(14), dp(2), reducedMotion);
     }
 
     private void search() {

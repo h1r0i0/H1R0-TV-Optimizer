@@ -10,7 +10,6 @@ def replace(path,old,new):
     path.write_text(s.replace(old,new,1),encoding="utf-8")
 shutil.copyfile(Path("h1r0-overlay/H1Appearance.java"),j/"H1Appearance.java")
 shutil.copyfile(Path("h1r0-overlay/ShelfBackdrop.java"),j/"ShelfBackdrop.java")
-shutil.copyfile(Path("h1r0-overlay/H1Glass.java"),j/"H1Glass.java")
 p=j/"Config.java"
 replace(p,'        animations = choices.getBoolean("animations", animations);','''        idleClockMinutes = Math.max(0, Math.min(1440, choices.getInt(H1Appearance.IDLE, idleClockMinutes)));
         cinematic = choices.getBoolean(H1Appearance.PREVIEW, cinematic);
