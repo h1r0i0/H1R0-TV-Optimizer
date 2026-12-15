@@ -7,8 +7,30 @@ internal static class AndroidAppManagerTests
         ("APK native ABI, SDK, package and signing checks", Validate),
         ("APKS extracts under generated names and rejects duplicate entries", Stage),
         ("Happ source and Android install errors are narrow", Sources),
-        ("APK updates protect system and multi-user package code", Installed)
+        ("APK updates protect system and multi-user package code", Installed),
+        ("APK journal survives restart and records confirmation separately", History)
     ];
+
+    private static Task History()
+    {
+        var folder = Directory.CreateTempSubdirectory("h1r0-apk-history-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "history.db");
+            var plan = new AndroidAppPlan("demo.apk", new string('A', 64), "org.h1r0.test", 7, 24, "x86",
+                "cert", 1, 200, 6, new("maker", "model", "build", "private-serial", 0), "device", "3", 31);
+            var id = new AndroidAppHistory(path).Begin(plan);
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
+            connection.Open();
+            using var query = connection.CreateCommand();
+            query.CommandText = "SELECT status || ':' || original_version || ':' || (device_hash != 'private-serial') FROM apk_attempt";
+            Check((string?)query.ExecuteScalar() == "pending:6:1");
+            new AndroidAppHistory(path).Confirm(id);
+            Check((string?)query.ExecuteScalar() == "confirmed:6:1");
+            return Task.CompletedTask;
+        }
+        finally { folder.Delete(true); }
+    }
 
     private static Task Validate()
     {

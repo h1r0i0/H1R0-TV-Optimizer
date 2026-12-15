@@ -71,7 +71,7 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
     }
 }
 
-public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, AndroidApkTools tools)
+public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, AndroidApkTools tools, AndroidAppHistory history)
 {
     public async Task<AndroidAppPlan> PrepareAsync(Device selected, string file, CancellationToken token)
     {
@@ -94,6 +94,7 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
         if (await InspectAsync(pinned, selected.Id, transportId, staged, token) != confirmed)
             throw new InvalidOperationException("APK, версия приложения или ТВ изменились. Повторите анализ.");
         journal.RequireNoPendingOtherModules(confirmed.Target);
+        var attempt = history.Begin(confirmed);
         var result = await pinned.InstallPackageSetAsync(selected.Id, confirmed.Target.UserId, staged.Paths, token);
         if (!result.Success || !AdbClient.Lines(result.Output).Contains("Success"))
             throw new InvalidOperationException(InstallError(result.Output + "\n" + result.Error));
@@ -108,6 +109,7 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
                 .Distinct(StringComparer.Ordinal).Count() != confirmed.PartCount)
                 throw new InvalidOperationException("Android не подтвердил наличие всех установленных частей.");
         }
+        history.Confirm(attempt);
     }
 
     private static void CheckSelection(Device device, string transportId)

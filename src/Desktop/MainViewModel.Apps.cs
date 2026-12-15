@@ -9,6 +9,8 @@ namespace H1R0.TV;
 public sealed partial class MainViewModel
 {
     private AndroidApkTools? apkTools;
+    private readonly AndroidAppHistory apkHistory = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "H1R0", "TV Optimizer", "apk-history.db"));
     private AndroidAppPlan? appPlan;
     private string? downloadedHapp;
     private ICommand? inspectApp, installApp, downloadHapp, openHapp, vpnHelp, openVpnSettings;
@@ -26,7 +28,7 @@ public sealed partial class MainViewModel
         var tools = apkTools ??= ChooseApkTools();
         if (tools is null) return;
         var target = SelectedDevice!;
-        var plan = await new AndroidAppManager(adb!, journal, tools).PrepareAsync(target, dialog.FileName, token);
+        var plan = await new AndroidAppManager(adb!, journal, tools, apkHistory).PrepareAsync(target, dialog.FileName, token);
         if (SelectedDevice != target) return;
         if (plan.Sha256 == OfficialAndroidApps.HappSha256 &&
             (plan.Package != OfficialAndroidApps.HappPackage || plan.Signers != OfficialAndroidApps.HappSigner))
@@ -45,7 +47,7 @@ public sealed partial class MainViewModel
         if (MessageBox.Show($"Установить {plan.Package} версии {plan.Version} на {target.Label}?",
             "Подтверждение установки APK", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         appPlan = null;
-        await new AndroidAppManager(adb!, journal, apkTools).InstallAsync(target, plan, token);
+        await new AndroidAppManager(adb!, journal, apkTools, apkHistory).InstallAsync(target, plan, token);
         AppManagerReport = $"Android подтвердил установку {plan.Package} версии {plan.Version}.";
         Status = "Установка завершена.";
     }), _ => ReadyForChange && appPlan is not null && SelectedDevice?.Id == appPlan.DeviceId);

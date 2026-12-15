@@ -128,7 +128,7 @@ public sealed class AndroidCapabilities(AdbClient adb)
 
         var rawUser = await Probe("current-user", value => ParseCurrentUser(value) is not null,
             ["am", "get-current-user"], ["cmd", "activity", "get-current-user"],
-            ["dumpsys", "activity", "users"]);
+            ["dumpsys", "activity", "users"], ["dumpsys", "activity", "processes"]);
         var user = ParseCurrentUser(rawUser);
         async Task<string?> ReadAndroidId(int? currentUser)
         {
@@ -228,7 +228,14 @@ public sealed class AndroidCapabilities(AdbClient adb)
         if (ParseNumber(output, 0) is int direct) return direct;
         if (output is null) return null;
         var matches = Regex.Matches(output, @"(?m)^[ \t]*(?:mCurrentUser(?:Id)?=|Current user:\s*)(\d+)[ \t]*\r?$");
-        return matches.Count == 1 ? ParseNumber(matches[0].Groups[1].Value, 0) : null;
+        if (matches.Count == 1) return ParseNumber(matches[0].Groups[1].Value, 0);
+        if (matches.Count > 1 || !AdbClient.Lines(output).Contains("ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)"))
+            return null;
+        var started = Regex.Matches(output, @"(?m)^[ \t]*mStartedUserArray: \[([^\]\r\n]*)\][ \t]*\r?$")
+            .Select(x => x.Groups[1].Value).Distinct(StringComparer.Ordinal).ToArray();
+        var recent = Regex.Matches(output, @"(?m)^[ \t]*mUserLru: \[([^\]\r\n]*)\][ \t]*\r?$");
+        return started is [var current] && recent.Count == 1 && current == recent[0].Groups[1].Value
+            ? ParseNumber(current, 0) : null;
     }
 
     private static bool HasInterfaceRows(string value) => Regex.IsMatch(value,

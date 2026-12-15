@@ -10,7 +10,7 @@ if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, v
     try
     {
         var manager = new AndroidAppManager(client, new RecoveryJournal(Path.Combine(folder.FullName, "recovery.db")),
-            new AndroidApkTools(appAapt, appJava, appSigner));
+            new AndroidApkTools(appAapt, appJava, appSigner), new AndroidAppHistory(Path.Combine(folder.FullName, "apps.db")));
         var initial = await manager.PrepareAsync(selected, appFixture, token);
         Check(initial.InstalledVersion is null && initial.Version == 1);
         await manager.InstallAsync(selected, initial, token);

@@ -48,12 +48,15 @@ internal static class AndroidCapabilityTests
             Read(["getprop", "ro.product.cpu.abi2"], "armeabi");
         }
         Read(["getprop", "ro.product.board"], "oneday");
-        var userCommand = legacy ? new[] { "dumpsys", "activity", "users" } : ["am", "get-current-user"];
-        var userOutput = legacy ? "ACTIVITY MANAGER USERS\r\n  mCurrentUserId=0\r\n" : "0";
+        var userCommand = legacy ? new[] { "dumpsys", "activity", "processes" } : ["am", "get-current-user"];
+        var userOutput = legacy
+            ? "ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)\r\n  mStartedUserArray: [0]\r\n  mUserLru: [0]\r\n  mStartedUserArray: [0]"
+            : "0";
         if (legacy)
         {
             Read(["am", "get-current-user"], "Unknown command");
             Read(["cmd", "activity", "get-current-user"], "/system/bin/sh: cmd: not found");
+            Read(["dumpsys", "activity", "users"], "No activities match: users");
         }
         Read(userCommand, userOutput);
         Read(["settings", "--user", "0", "get", "secure", "android_id"], "01234567a1b2c3d4");
@@ -174,6 +177,10 @@ internal static class AndroidCapabilityTests
         Check(!AndroidCapabilities.Advertises("disable-user-other", "disable-user"));
         Check(AndroidCapabilities.Advertises("  disable-user [--user USER] PACKAGE", "disable-user"));
         Check(AndroidCapabilities.ParseNumber("unknown", 1) is null && AndroidCapabilities.ParseNumber("0", 1) is null);
+        Check(AndroidCapabilities.ParseCurrentUser("ACTIVITY MANAGER USERS\r\n  mCurrentUserId=10") == 10);
+        const string legacy = "ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)\n";
+        Check(AndroidCapabilities.ParseCurrentUser(legacy + "mStartedUserArray: [0, 10]\nmUserLru: [0, 10]") is null);
+        Check(AndroidCapabilities.ParseCurrentUser(legacy + "mStartedUserArray: [0]\nmUserLru: [10]") is null);
         Check(PerformanceSampler.ParseCpu("cpu 1 2 3 4") is null);
         Check(!AndroidCapabilities.HasProcessRows("USER PID PPID VSZ"));
         Check(!AndroidCapabilities.HasProcessRows("USER PID PPID VSZ\nroot X 0 65536"));

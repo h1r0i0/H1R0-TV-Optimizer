@@ -12,7 +12,7 @@
 
 | Возможность | Ключ | Порядок проверок |
 | --- | --- | --- |
-| Активный пользователь | `current-user` | `am get-current-user`, `cmd activity get-current-user`, однозначный пользователь в `dumpsys activity users` |
+| Активный пользователь | `current-user` | `am get-current-user`, `cmd activity get-current-user`, однозначный пользователь в `dumpsys activity users`; на Lollipop — совпавший единственный пользователь в `dumpsys activity processes` |
 | Системные признаки ТВ | `package-features`, `android-tv` | `pm list features` или `cmd package list features`, явный признак Leanback/TV |
 | Пакеты пользователя | `package-inventory` | `pm list packages --user`, затем `cmd package list packages --user`. При неизвестном user ID проба не выполняется |
 | HOME | `home-resolver`, `home-role-read` | `cmd package resolve-activity`, `pm resolve-activity`, чтение роли через `dumpsys role`. Системное окно выбора считается неопределённым результатом |
