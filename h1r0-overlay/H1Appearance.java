@@ -87,11 +87,7 @@ final class H1Appearance {
     }
     static boolean alternateHome(String pkg){
         return "com.gathin.tvhome".equals(pkg) || "com.google.android.tvlauncher".equals(pkg)
-            || "com.h1r0.tvhome.preview".equals(pkg) || "com.h1r0.tvhome.v2polish".equals(pkg)
-            || "com.h1r0.tvhome.v2refined".equals(pkg) || "com.h1r0.tvhome.v2refined2".equals(pkg)
-            || "com.h1r0.tvhome.codexpreview".equals(pkg) || "com.h1r0.tvhome.atlaspreview".equals(pkg)
-            || "com.h1r0.tvhome.shelfpreview".equals(pkg) || "com.h1r0.tvhome.gallerypreview".equals(pkg)
-            || "com.h1r0.tvhome.h1r0home".equals(pkg) || "org.h1r0.tv.launcher".equals(pkg);
+            || pkg.startsWith("com.h1r0.tvhome.") || "org.h1r0.tv.launcher".equals(pkg);
     }
     private int categoryIcon(String name){
         if(name.equals(t("Главный экран","Home screen")))return R.drawable.h1_ic_home;

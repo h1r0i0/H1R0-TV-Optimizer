@@ -129,13 +129,23 @@ s=one(s,needle,'''            android:visibility="gone" />
 s=one(s,'android:paddingTop="26dp"','android:paddingTop="20dp"')
 p.write_text(s,encoding="utf-8")
 p=j/"MainActivity.java"
+replace(p,'        clockRefresh = new ClockRefresh(clockBlock);',
+    '''        clockRefresh = new ClockRefresh(clockBlock);
+        if (cinematic && cfg.topMenu && !cfg.showGreeting && !cfg.dateBelowClock
+                && !cfg.shamsiDate && !cfg.lunarDate && !getResources().getBoolean(R.bool.rtl_menu_bar)) {
+            View time = findViewById(R.id.clock);
+            ((android.widget.LinearLayout) time.getParent()).setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+            ((TextView) time).setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
+            findViewById(R.id.clockDivider).setVisibility(View.GONE);
+            ((View) findViewById(R.id.date).getParent()).setVisibility(View.GONE);
+        }''')
 replace(p,'        if (cinematic && heroArtAlpha > 0f) showHeroArt(position);',
     '''        if (cinematic) {
             ShelfBackdrop.show(this, findViewById(R.id.h1ShelfPhoto),
                     adapter.packageAt(position), animations && !reducedMotion);
             if (heroArtAlpha > 0f) showHeroArt(position);
         }''')
-replace(p,'heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f);','heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f);')
+replace(p,'heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f);','heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 46f);')
 # Reserve the first screen for the shelf and the dock. The existing grid still scrolls on Down.
 replace(p,'float y = dockTopInRoot - 14 * density - 26 * density - hero.getHeight();',
     'float y = Math.max(0f, Math.min(92 * density, dockTopInRoot - hero.getHeight() - 24 * density));')
@@ -233,12 +243,20 @@ if os.environ.get("H1R0_PREVIEW_ONLY") == "1":
     xml = minidom.parse(str(manifest))
     ns = "http://schemas.android.com/apk/res/android"
     removed = 0
+    app_categories = {
+        "android.intent.category.HOME",
+        "android.intent.category.LAUNCHER",
+        "android.intent.category.LEANBACK_LAUNCHER",
+    }
     for intent in list(xml.getElementsByTagName("intent-filter")):
-        categories = list(intent.getElementsByTagName("category"))
-        if not any(item.getAttributeNS(ns, "name") == "android.intent.category.HOME" for item in categories):
+        if intent.parentNode.tagName not in ("activity", "activity-alias"):
             continue
-        remain = [item for item in categories if item.getAttributeNS(ns, "name") not in
-                  ("android.intent.category.HOME", "android.intent.category.DEFAULT")]
+        categories = list(intent.getElementsByTagName("category"))
+        names = {item.getAttributeNS(ns, "name") for item in categories}
+        if not names.intersection(app_categories):
+            continue
+        remain = [item for item in categories
+                  if item.getAttributeNS(ns, "name") not in app_categories | {"android.intent.category.DEFAULT"}]
         if remain:
             for item in categories:
                 if item not in remain:
@@ -247,5 +265,5 @@ if os.environ.get("H1R0_PREVIEW_ONLY") == "1":
             intent.parentNode.removeChild(intent)
         removed += 1
     if not removed:
-        raise RuntimeError("Preview isolation could not find a HOME filter.")
+        raise RuntimeError("Preview isolation could not find an application entry point.")
     manifest.write_text(xml.toxml(), encoding="utf-8")

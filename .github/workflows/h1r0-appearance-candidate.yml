@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 25
     env:
       H1R0_PREVIEW_ONLY: ${{ inputs.home_candidate && '0' || '1' }}
-      H1R0_APPLICATION_ID: ${{ inputs.home_candidate && 'com.h1r0.tvhome.h1r0home' || 'com.h1r0.tvhome.visualp0f' }}
+      H1R0_APPLICATION_ID: ${{ inputs.home_candidate && 'com.h1r0.tvhome.h1r0home' || 'com.h1r0.tvhome.visualprivate' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,6 +78,7 @@ jobs:
           parents = []
           manifest_seen = False
           home_filter_seen = False
+          app_icon_filter_seen = False
           for line in Path('candidate/manifest.txt').read_text().splitlines():
               node = re.match(r'^(\s*)E: ([\w-]+)', line)
               if node:
@@ -88,12 +89,16 @@ jobs:
                   manifest_seen |= node[2] == 'manifest'
               elif (parents and parents[-1][1] == 'category'
                     and any(tag == 'intent-filter' for _, tag in parents)
-                    and '"android.intent.category.HOME"' in line):
-                  home_filter_seen = True
+                    and any(tag in ('activity', 'activity-alias') for _, tag in parents)):
+                  home_filter_seen |= '"android.intent.category.HOME"' in line
+                  app_icon_filter_seen |= any(('"' + entry + '"') in line for entry in (
+                      'android.intent.category.LAUNCHER', 'android.intent.category.LEANBACK_LAUNCHER'))
           if not manifest_seen:
               raise SystemExit('Unable to verify preview manifest')
           if home_filter_seen != (os.environ['H1R0_PREVIEW_ONLY'] == '0'):
               raise SystemExit('APK HOME eligibility does not match the requested build')
+          if app_icon_filter_seen != (os.environ['H1R0_PREVIEW_ONLY'] == '0'):
+              raise SystemExit('APK launcher visibility does not match the requested build')
           PY
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/H1R0-TV-CodexPreview.apk > candidate/APK_INFO.txt
           cat candidate/APK_INFO.txt
