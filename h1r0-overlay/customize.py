@@ -159,12 +159,19 @@ if (root/"java/org/h1r0/tv/launcher/DownloadsActivity.java").exists():
     replace(p,'    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
         '''    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />''')
     replace(p,'    </application>',
         '''        <provider android:name="org.h1r0.tv.launcher.DownloadsActivity$LocalApkProvider" android:authorities="${applicationId}.localapk" android:exported="false" android:grantUriPermissions="true" />
         <activity android:name="org.h1r0.tv.launcher.FilesActivity" android:exported="false" />
+        <activity-alias android:name="org.h1r0.tv.launcher.FilesShortcut" android:targetActivity="org.h1r0.tv.launcher.FilesActivity" android:exported="true" android:label="Файлы" android:icon="@drawable/h1_files_icon" android:banner="@drawable/h1_files_icon">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
+        </activity-alias>
+        <service android:name="org.h1r0.tv.launcher.BrowserDownloadListener" android:label="H1R0 — загрузки браузера" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
         <activity android:name="org.h1r0.tv.launcher.DownloadsActivity" android:exported="false" />
     </application>''')
 replace(p,'android:label="@string/dream_name"', 'android:label="H1R0 TV — Галерея"')
@@ -189,9 +196,9 @@ replace(p,'    private void openNetworkPill() {','''    private void openH1Wifi(
 
 # Hide known alternate HOME builds without disabling installed recovery packages.
 p=j/"AppAdapter.java"
-replace(p,'if (pkg.equals(ctx.getPackageName()) || !ri.activityInfo.exported','if (pkg.equals(ctx.getPackageName()) || H1Appearance.alternateHome(pkg) || !ri.activityInfo.exported')
+replace(p,'if (pkg.equals(ctx.getPackageName()) || !ri.activityInfo.exported','if ((pkg.equals(ctx.getPackageName()) ? !"org.h1r0.tv.launcher.FilesShortcut".equals(ri.activityInfo.name) : H1Appearance.alternateHome(pkg)) || !ri.activityInfo.exported')
 p=j/"AppLibraryDialog.java"
-replace(p,'if (!pkg.equals(self) && !LibraryApps.excludedFromCatalog(excludedApps, pkg)','if (!pkg.equals(self) && !H1Appearance.alternateHome(pkg) && !LibraryApps.excludedFromCatalog(excludedApps, pkg)')
+replace(p,'if (!pkg.equals(self) && !LibraryApps.excludedFromCatalog(excludedApps, pkg)','if ((pkg.equals(self) ? "org.h1r0.tv.launcher.FilesShortcut".equals(info.activityInfo.name) : !H1Appearance.alternateHome(pkg)) && !LibraryApps.excludedFromCatalog(excludedApps, pkg)')
 library_grid.apply(p, replace)
 p=j/"MainActivity.java"
 replace(p,'        if (handleSettingsKey(event)) return true;', '''        if (!reordering && openPopup == null && cardPrompt == null &&

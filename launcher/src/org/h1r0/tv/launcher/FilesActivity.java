@@ -68,6 +68,7 @@ public final class FilesActivity extends Activity {
         });
         bar.addView(rootsButton,weight());bar.addView(up,weight());bar.addView(readButton,weight());
         outer.addView(bar);
+        outer.addView(button("Уведомления о загрузках браузера",this::downloadNotifications),new LinearLayout.LayoutParams(-1,dp(44)));
         LinearLayout panes=new LinearLayout(this);
         list=new ListView(this);
         list.setDivider(null);
@@ -196,6 +197,27 @@ public final class FilesActivity extends Activity {
         });
         if(!items.isEmpty())list.requestFocus();
     }
+    private void downloadNotifications(){
+        boolean enabled=getSharedPreferences("h1_files",MODE_PRIVATE).getBoolean("browser_downloads",false);
+        new AlertDialog.Builder(this).setTitle("Загрузки браузера")
+            .setMessage("По желанию H1R0 может показывать системные уведомления с прогрессом поддерживаемых браузеров. Android выдаёт широкий доступ к уведомлениям; H1R0 использует только признаки прогресса и пакет браузера, не сохраняет текст, ссылки или историю. На некоторых ТВ доступ отсутствует. По умолчанию выключено.")
+            .setNegativeButton("Отмена",null)
+            .setNeutralButton("Выключить",(d,w)->{
+                getSharedPreferences("h1_files",MODE_PRIVATE).edit().putBoolean("browser_downloads",false).apply();
+                BrowserDownloadListener.clear(this);
+                openNotificationSettings();
+            })
+            .setPositiveButton(enabled?"Настройки доступа":"Включить",(d,w)->{
+                getSharedPreferences("h1_files",MODE_PRIVATE).edit().putBoolean("browser_downloads",true).apply();
+                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},63);
+                else openNotificationSettings();
+            }).show();
+    }
+    private void openNotificationSettings(){
+        try{startActivity(new android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
+        catch(RuntimeException e){toast("Системный доступ к уведомлениям недоступен на этом ТВ.");}
+    }
     private void updateControls(){
         boolean transfer=pendingFile!=null;
         copy.setEnabled(!busy&&!transfer&&selected!=null);
@@ -253,6 +275,7 @@ public final class FilesActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==READ)showRoots();
+        if(code==63)openNotificationSettings();
         if(code==WRITE)toast(writeAllowed()?"Доступ предоставлен. Повторите вставку.":"Запись в общие папки не разрешена.");
     }
     @Override public void onBackPressed(){if(busy){toast("Дождитесь окончания операции с файлом.");return;}

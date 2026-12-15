@@ -43,7 +43,8 @@ jobs:
           cp -r project/h1r0-overlay upstream/
           target=upstream/launcher/app/src/main/java/org/h1r0/tv/launcher
           mkdir -p "$target"
-          cp project/launcher/src/org/h1r0/tv/launcher/{DownloadsActivity,DownloadPolicy,FilesActivity}.java "$target/"
+          cp project/launcher/src/org/h1r0/tv/launcher/{DownloadsActivity,DownloadPolicy,FilesActivity,BrowserDownloadListener}.java "$target/"
+          cp project/launcher/res/drawable/h1_files_icon.xml upstream/launcher/app/src/main/res/drawable/
           cd upstream
           python3 h1r0-overlay/customize.py
       - name: Build and unit test
