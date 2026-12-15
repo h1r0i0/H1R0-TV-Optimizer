@@ -53,7 +53,27 @@ jobs:
           cp upstream/themes/aerial/CREDITS.md candidate/AERIAL-CREDITS.md
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs candidate/H1R0-TV-CodexPreview.apk
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree candidate/H1R0-TV-CodexPreview.apk AndroidManifest.xml > candidate/manifest.txt
-          if grep -F 'android.intent.category.HOME' candidate/manifest.txt; then exit 1; fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          parents = []
+          manifest_seen = False
+          for line in Path('candidate/manifest.txt').read_text().splitlines():
+              node = re.match(r'^(\s*)E: ([\w-]+)', line)
+              if node:
+                  depth = len(node[1])
+                  while parents and depth <= parents[-1][0]:
+                      parents.pop()
+                  parents.append((depth, node[2]))
+                  manifest_seen |= node[2] == 'manifest'
+              elif (parents and parents[-1][1] == 'category'
+                    and any(tag == 'intent-filter' for _, tag in parents)
+                    and '"android.intent.category.HOME"' in line):
+                  raise SystemExit('Preview APK can handle HOME')
+          if not manifest_seen:
+              raise SystemExit('Unable to verify preview manifest')
+          PY
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/H1R0-TV-CodexPreview.apk > candidate/APK_INFO.txt
           cat candidate/APK_INFO.txt
           cd candidate
