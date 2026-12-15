@@ -58,7 +58,7 @@ final class H1Appearance {
     private final android.util.LruCache<String,Bitmap> thumbnails=new android.util.LruCache<String,Bitmap>(1536*1024){
         @Override protected int sizeOf(String k,Bitmap b){return b.getAllocationByteCount();}
     };
-    void start(){parents.clear();focusByPage.clear();page=this::root;root();}
+    void start(boolean network){parents.clear();focusByPage.clear();page=network?this::wifi:this::root;page.run();}
     boolean back(){
         if(parents.isEmpty())return false;
         page=parents.pop();page.run();return true;
@@ -81,7 +81,7 @@ final class H1Appearance {
         v.setFontFeatureSettings("kern");return v;
     }
     private void begin(String title,String subtitle,boolean wide){
-        first=null; focusedLabel=""; screenTitle=title; galleryPage=false;
+        first=null; focusedLabel=""; screenTitle=title; galleryPage=false; wifiPage=false;
         shell=new LinearLayout(host);shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(new android.graphics.drawable.GradientDrawable(
           android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xFF171E30,0xFF090C14}));
@@ -156,6 +156,7 @@ final class H1Appearance {
         row(t("Главный экран","Home screen"),"›",t("Размер плиток, док, часы, порядок приложений и обои.","Tiles, dock, clock, order and wallpaper."),()->enter(this::home));
         row(t("Заставка и галерея","Screensaver & gallery"),"›",t("Фотографии, время бездействия, часы и полноэкранный просмотр.","Photos, idle timer, clock and full-screen preview."),()->enter(this::screensaver));
         row(t("Приложения и предпросмотр","Apps & previews"),"›",t("Top Shelf, яркость, затемнение и стиль карточек.","Top Shelf, artwork, shading and tiles."),()->enter(this::previews));
+        row(t("Сеть и Wi-Fi","Network & Wi-Fi"),"›",t("Состояние сети, доступные сети и подключение.","Connection status, available networks and connection."),()->enter(this::wifi));
         row(t("Дополнительно","Advanced"),"›",t("Анимации, восстановление оформления и системные настройки.","Animations, appearance reset and system settings."),()->enter(this::advanced));
         focus();
     }
@@ -213,6 +214,150 @@ final class H1Appearance {
         row(t("Настройки приставки","Device settings"),"›",t("Открывает системные настройки Android.","Opens Android system settings."),()->open(SystemSettings.intent(host,android.provider.Settings.ACTION_SETTINGS)));
         focus();
     }
+
+    static final int WIFI_PERMISSION=7602;
+    private boolean wifiPage;
+    private boolean scanPending;
+    private String networkMessage="";
+    private android.net.wifi.WifiManager wifiManager(){
+        return (android.net.wifi.WifiManager)host.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+    }
+    private boolean canScan(){
+        return host.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    private String ssid(String s){
+        if(s==null||"<unknown ssid>".equals(s))return "";
+        return s.length()>=2&&s.startsWith("\"")&&s.endsWith("\"")?s.substring(1,s.length()-1):s;
+    }
+    private String quote(String s){return "\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\"";}
+    private void wifi(){
+        begin(t("Сеть и Wi-Fi","Network & Wi-Fi"),t("Управление подключением","Manage your connection"),false);
+        wifiPage=true;
+        android.net.wifi.WifiManager w=wifiManager();
+        if(w==null){row(t("Wi-Fi недоступен","Wi-Fi unavailable"),"","",()->{});focus();return;}
+        android.net.wifi.WifiInfo info=w.getConnectionInfo();
+        String current=info==null?"":ssid(info.getSSID());
+        boolean enabled=w.isWifiEnabled();
+        row(t("Wi-Fi","Wi-Fi"),on(enabled),t("Отключение Wi-Fi может разорвать соединение с ADB и интернетом.","Turning Wi-Fi off may disconnect ADB and internet."),()->{
+            if(android.os.Build.VERSION.SDK_INT>=29){open(SystemSettings.intent(host,android.provider.Settings.ACTION_WIFI_SETTINGS));return;}
+            enter(()->{
+                begin(t("Изменить состояние Wi-Fi?","Change Wi-Fi state?"),t("Соединение может быть прервано","Connection may be interrupted"),false);
+                row(enabled?t("Выключить Wi-Fi","Turn Wi-Fi off"):t("Включить Wi-Fi","Turn Wi-Fi on"),"","",()->{
+                    try{networkMessage=w.setWifiEnabled(!enabled)?t("Запрос отправлен","Request sent"):t("Изменение недоступно","Change unavailable");}catch(SecurityException e){networkMessage=t("Нет разрешения","Permission denied");}
+                    back();scheduleWifiRefresh();
+                });row(t("Отмена","Cancel"),"","",()->back());focus();
+            });
+        });
+        String connection=current.isEmpty()?t("Не определена","Unknown"):current;
+        row(t("Текущая сеть","Current network"),connection,t("Имя сети доступно после разрешения геолокации; данные не отправляются в интернет.","Network name requires location permission; no data is sent online."),()->{if(!canScan())requestWifi();});
+        if(info!=null&&info.getNetworkId()>=0)
+            row(t("Сигнал / скорость","Signal / link"),android.net.wifi.WifiManager.calculateSignalLevel(info.getRssi(),5)+"/4",info.getLinkSpeed()+" Mbps · "+info.getFrequency()+" MHz",()->{});
+        row(t("Обновить сети","Refresh networks"),scanPending?"…":"↻",t("Поиск ближайших сетей по запросу. Android 9 требует разрешение геолокации и включённую геолокацию.","Scan on request. Android 9 requires location permission and location enabled."),this::requestWifi);
+        if(enabled&&canScan()){
+            try{
+                java.util.LinkedHashMap<String,android.net.wifi.ScanResult> unique=new java.util.LinkedHashMap<>();
+                List<android.net.wifi.ScanResult> scans=new ArrayList<>(w.getScanResults());
+                scans.sort((a,b)->Integer.compare(b.level,a.level));
+                for(android.net.wifi.ScanResult s:scans){
+                    if(s.SSID==null||s.SSID.isEmpty()||unique.containsKey(s.SSID))continue;
+                    unique.put(s.SSID,s);
+                    if(unique.size()>=30)break;
+                }
+                for(android.net.wifi.ScanResult s:unique.values()){
+                    final String name=s.SSID;
+                    String cap=s.capabilities==null?"":s.capabilities;
+                    boolean secure=cap.contains("WPA")||cap.contains("WEP")||cap.contains("SAE")||cap.contains("OWE")||cap.contains("EAP");
+                    String val=name.equals(current)?"✓":(secure?t("Защищена","Secured"):t("Открытая","Open"));
+                    row(name,val,t("Уровень сигнала: ","Signal: ")+android.net.wifi.WifiManager.calculateSignalLevel(s.level,5)+"/4",()->enter(()->networkDetails(name,cap)));
+                }
+            }catch(SecurityException e){networkMessage=t("Поиск сетей недоступен","Network scan unavailable");}
+        }
+        row(t("Расширенные параметры Android","Advanced Android settings"),"›",t("Скрытые сети, корпоративная авторизация, прокси, IP и другие системные параметры.","Hidden networks, enterprise auth, proxy, IP and other system options."),()->open(SystemSettings.intent(host,android.provider.Settings.ACTION_WIFI_SETTINGS)));
+        if(!networkMessage.isEmpty())status.setText(networkMessage);
+        focus();
+    }
+    private void requestWifi(){
+        if(!canScan()){
+            host.requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION},WIFI_PERMISSION);
+            return;
+        }
+        android.net.wifi.WifiManager w=wifiManager();
+        if(w==null||!w.isWifiEnabled()){toast(t("Сначала включи Wi-Fi","Enable Wi-Fi first"));return;}
+        if(scanPending)return;
+        try{
+            android.location.LocationManager loc=(android.location.LocationManager)host.getSystemService(Context.LOCATION_SERVICE);
+            if(android.os.Build.VERSION.SDK_INT>=28&&loc!=null&&!loc.isLocationEnabled()){
+                toast(t("Включи геолокацию в системных настройках для поиска сетей","Enable location in device settings to scan"));return;
+            }
+            scanPending=w.startScan();
+            networkMessage=scanPending?t("Поиск сетей…","Scanning…"):t("Android ограничил поиск; показаны сохранённые результаты","Scan limited; showing cached results");
+            if(wifiPage)redraw();
+            if(scanPending)new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+                scanPending=false;networkMessage=t("Результаты поиска обновлены, если Android завершил сканирование","Results updated if Android completed the scan");
+                if(wifiPage&&!host.isFinishing()&&!host.isDestroyed())redraw();
+            },3500);
+        }catch(SecurityException e){toast(t("Нет разрешения на поиск сетей","Scan permission denied"));}
+    }
+    void wifiPermissionResult(){if(canScan())requestWifi();else toast(t("Без разрешения список сетей недоступен","Permission required to list networks"));}
+    private void scheduleWifiRefresh(){
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+            if(wifiPage&&!host.isFinishing()&&!host.isDestroyed())redraw();
+        },1800);
+    }
+    private void networkDetails(String name,String cap){
+        begin(name,t("Подключение к сети","Connect to network"),false);
+        android.net.wifi.WifiManager w=wifiManager();
+        int saved=-1;
+        try{
+            List<android.net.wifi.WifiConfiguration> list=w==null?null:w.getConfiguredNetworks();
+            if(list!=null)for(android.net.wifi.WifiConfiguration c:list)if(name.equals(ssid(c.SSID))){saved=c.networkId;break;}
+        }catch(SecurityException ignored){}
+        final int id=saved;
+        boolean psk=cap.contains("PSK")&&!cap.contains("EAP")&&!cap.contains("WEP");
+        boolean openNetwork=!cap.contains("WPA")&&!cap.contains("WEP")&&!cap.contains("SAE")&&!cap.contains("OWE")&&!cap.contains("EAP");
+        if(android.os.Build.VERSION.SDK_INT<=28&&w!=null&&w.isWifiEnabled()){
+            if(id>=0||openNetwork)row(t("Подключиться","Connect"),"›",t("Переключение сети может прервать ADB. Нажми OK для подтверждения.","Switching networks can interrupt ADB. Press OK to confirm."),()->connectWifi(name,id,null,false));
+            else if(psk)row(t("Ввести пароль","Enter password"),"›",t("Пароль используется только для подключения через Android.","Password is used only for Android's connection."),()->enter(()->passwordPage(name)));
+        }
+        row(t("Расширенные настройки Android","Android advanced settings"),"›",t("Другие типы защиты и расширенные параметры.","Other security modes and advanced options."),()->open(SystemSettings.intent(host,android.provider.Settings.ACTION_WIFI_SETTINGS)));
+        focus();
+    }
+    private void passwordPage(String name){
+        begin(name,t("Пароль Wi-Fi","Wi-Fi password"),false);
+        android.widget.EditText password=new android.widget.EditText(host);
+        password.setSingleLine(true);password.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setHint(t("Введи пароль","Enter password"));password.setTextColor(0xFFFFFFFF);password.setHintTextColor(0xFFB2BED2);
+        password.setBackground(tile(false));password.setPadding(dp(14),dp(8),dp(14),dp(8));
+        password.setSaveEnabled(false);password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        left.addView(password,new LinearLayout.LayoutParams(-1,dp(52)));
+        row(t("Подключиться","Connect"),"›",t("Подтверждает переключение сети. Пароль не записывается в настройки H1R0.","Confirms the switch. Password is not stored by H1R0."),()->{
+            String secret=password.getText().toString();
+            if(secret.length()<8||secret.length()>63){toast(t("Пароль WPA2 должен содержать 8–63 символа","WPA2 password must be 8–63 characters"));return;}
+            password.setText("");connectWifi(name,-1,secret,true);
+        });
+        password.requestFocus();
+    }
+    private void connectWifi(String name,int saved,String password,boolean psk){
+        android.net.wifi.WifiManager w=wifiManager();
+        if(w==null||android.os.Build.VERSION.SDK_INT>=29)return;
+        int id=saved;boolean added=false;
+        try{
+            if(id<0){
+                android.net.wifi.WifiConfiguration cfg=new android.net.wifi.WifiConfiguration();
+                cfg.SSID=quote(name);
+                if(psk){cfg.allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.WPA_PSK);cfg.preSharedKey=quote(password);}
+                else cfg.allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.NONE);
+                id=w.addNetwork(cfg);added=id>=0;
+            }
+            boolean requested=id>=0&&w.enableNetwork(id,true);
+            if(requested){w.reconnect();networkMessage=t("Подключение запрошено. Проверь текущую сеть.","Connection requested. Check current network.");}
+            else{if(added)w.removeNetwork(id);networkMessage=t("Подключение не запущено","Connection could not be started");}
+        }catch(SecurityException e){networkMessage=t("Android запретил изменение сети","Android denied network change");}
+        // Return to network page; no passwords, automatic Wi-Fi switches, or network logging.
+        while(!wifiPage&&!parents.isEmpty())back();
+        if(wifiPage){redraw();scheduleWifiRefresh();}else toast(networkMessage);
+    }
+
     private void open(Intent intent){try{host.startActivity(intent);}catch(Exception e){toast(t("Недоступно на этой приставке","Not available on this device"));}}
     private void pick(String title,String[] names,String[] values,String current,java.util.function.Consumer<String> action){
         enter(()->{

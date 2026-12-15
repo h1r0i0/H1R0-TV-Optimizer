@@ -142,3 +142,24 @@ replace(p,'''        if (!cinematic) return;
 p=j/"AppAdapter.java"
 replace(p,'static final float TITLE_ROOM_DP = 104;','static final float TITLE_ROOM_DP = 110;')
 # The default theme still leaves apps below the dock rather than scrolling them offscreen.
+
+# Own Wi-Fi screen on Android 9; the OS remains responsible for authentication.
+p=root/"AndroidManifest.xml"
+replace(p,'    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />','''    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />''')
+p=j/"MainActivity.java"
+replace(p,'''        btnWifi.setOnLongClickListener(v -> {
+            open(systemIntent(Settings.ACTION_WIFI_SETTINGS));
+            return true;
+        });''','''        btnWifi.setOnLongClickListener(v -> {
+            openH1Wifi();
+            return true;
+        });''')
+replace(p,'''        Intent i = vpnPill ? null : vpnAppIntent();
+        open(i != null ? i : systemIntent(Settings.ACTION_WIFI_SETTINGS));''','''        openH1Wifi();''')
+replace(p,'    private void openNetworkPill() {','''    private void openH1Wifi() {
+        startActivityForResult(new Intent(this, LauncherSettingsActivity.class).putExtra("h1_wifi",true), LAUNCHER_SETTINGS_REQUEST);
+    }
+
+    private void openNetworkPill() {''')

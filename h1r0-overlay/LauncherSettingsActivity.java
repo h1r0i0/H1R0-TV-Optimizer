@@ -17,7 +17,7 @@ public final class LauncherSettingsActivity extends Activity {
         super.onCreate(state);
         choices=getSharedPreferences(Config.SETTINGS_NAME,MODE_PRIVATE);
         appearance=new H1Appearance(this,choices,this::changed);
-        appearance.start();
+        appearance.start(getIntent().getBooleanExtra("h1_wifi",false));
     }
     private void changed(){
         setResult(RESULT_OK);
@@ -26,6 +26,10 @@ public final class LauncherSettingsActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==H1Appearance.IMPORT&&resultCode==RESULT_OK&&data!=null)appearance.imported(data.getData());
+    }
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(requestCode,permissions,grants);
+        if(requestCode==H1Appearance.WIFI_PERMISSION)appearance.wifiPermissionResult();
     }
     @Override public void onBackPressed(){if(!appearance.back())finish();}
 }
