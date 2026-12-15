@@ -22,7 +22,7 @@ jobs:
           java-version: '17'
       - name: Build unmodified upstream candidate
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
           cd launcher
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --console=plain
@@ -33,7 +33,8 @@ jobs:
           cp LICENSE candidate/LICENSE.txt
           cp launcher/FONT-LICENSE-OFL.txt candidate/FONT-LICENSE-OFL.txt
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs candidate/CleanYourTV.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/CleanYourTV.apk | head -n 25
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/CleanYourTV.apk > candidate/APK_INFO.txt
+          sed -n '1,25p' candidate/APK_INFO.txt
           printf '%s\n' 30b33f18004ff56db85a6c015cdfa75e6cf711fd > candidate/UPSTREAM_SHA.txt
           cd candidate
           sha256sum CleanYourTV.apk > SHA256SUMS.txt
