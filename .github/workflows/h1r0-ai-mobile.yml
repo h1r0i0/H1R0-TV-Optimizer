@@ -1,0 +1,43 @@
+name: H1R0 AI Mobile alpha
+on:
+  workflow_dispatch:
+  push:
+    branches: [chatgpt/launcher-home-fix]
+    paths: ['h1r0-ai-mobile/**', '.github/workflows/h1r0-ai-mobile.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test command parser
+        run: |
+          mkdir -p /tmp/h1test
+          javac -d /tmp/h1test h1r0-ai-mobile/app/src/main/java/com/h1r0/tvai/Command.java h1r0-ai-mobile/tests/CommandTest.java
+          java -cp /tmp/h1test com.h1r0.tvai.CommandTest
+      - name: Build Android APK
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          gradle -p h1r0-ai-mobile assembleDebug --no-daemon
+          mkdir -p candidate
+          cp h1r0-ai-mobile/app/build/outputs/apk/debug/app-debug.apk candidate/H1R0-AI-Remote-0.2-alpha.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose candidate/H1R0-AI-Remote-0.2-alpha.apk
+          cp h1r0-ai-mobile/README.md candidate/
+          cd candidate
+          sha256sum *.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H1R0-AI-Remote-0.2-alpha
+          path: candidate/
+          retention-days: 7

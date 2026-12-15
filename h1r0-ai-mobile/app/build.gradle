@@ -1,0 +1,7 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'com.h1r0.tvai'
+ compileSdk 34
+ defaultConfig { applicationId 'com.h1r0.tvai.alpha'; minSdk 26; targetSdk 28; versionCode 1; versionName '0.2.0-alpha' }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
