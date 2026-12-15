@@ -98,6 +98,7 @@ internal static class AndroidAppManagerTests
     private static Task Sources()
     {
         Check(OfficialAndroidApps.AllowedSource(new(OfficialAndroidApps.HappReleases + "/download/4.13.0/Happ.apk")));
+        Check(OfficialAndroidApps.AllowedSource(new("https://github.com/romanvht/ByeByeDPI/releases/download/v.1.8.3/ByeByeDPI-v1.8.3-universal-release.apk")));
         Check(!OfficialAndroidApps.AllowedSource(new("https://github.com.evil.example/Happ.apk")));
         Check(!OfficialAndroidApps.AllowedSource(new("http://release-assets.githubusercontent.com/sample")));
         Check(AndroidAppManager.InstallError("INSTALL_FAILED_UPDATE_INCOMPATIBLE").Contains("Подпись"));

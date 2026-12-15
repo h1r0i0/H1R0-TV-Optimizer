@@ -235,6 +235,8 @@
               <Button Content="Открыть Happ на ТВ" Command="{Binding OpenHapp}"/>
               <Button Content="Настройки VPN на ТВ" Command="{Binding OpenVpnSettings}"/>
               <Button Content="Инструкция Happ" Command="{Binding VpnHelp}"/>
+              <Button Content="Скачать официальный ByeByeDPI" Command="{Binding DownloadByeByeDpi}"/>
+              <Button Content="Открыть ByeByeDPI на ТВ" Command="{Binding OpenByeByeDpi}"/>
             </WrapPanel>
             <TextBox Text="{Binding AppManagerReport, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True"
                      MaxHeight="165" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Проверка APK"/>

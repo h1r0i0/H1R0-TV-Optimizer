@@ -31,6 +31,17 @@ if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, v
             update.Target.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture), update.Package);
         Check(paths.Success && AdbClient.Lines(paths.Output).Count(x => x.StartsWith("package:")) == 2);
         Console.WriteLine("PASS Android TV: signed installation, split update and preservation after signature mismatch.");
+        if (Environment.GetEnvironmentVariable("H1R0_OFFICIAL_DPI_PROBE") == "1")
+        {
+            var dpiPath = Path.Combine(folder.FullName, "ByeByeDPI.apk");
+            await OfficialAndroidApps.DownloadByeByeDpiAsync(dpiPath, token);
+            var dpi = await manager.PrepareAsync(selected, dpiPath, token);
+            Check(dpi.Package == OfficialAndroidApps.ByeByeDpiPackage && dpi.Sha256 == OfficialAndroidApps.ByeByeDpiSha256);
+            OfficialAndroidApps.ValidateKnownRelease(dpi);
+            await manager.InstallAsync(selected, dpi, token);
+            await OfficialAndroidApps.OpenByeByeDpiAsync(client, selected, token);
+            Console.WriteLine("PASS Android TV: official ByeByeDPI verified, installed and opened; VPN activation was not requested.");
+        }
     }
     finally { folder.Delete(true); }
     return 0;

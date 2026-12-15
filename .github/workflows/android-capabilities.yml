@@ -10,6 +10,10 @@ on:
         description: Run signed APK install and update on Android TV API 36
         type: boolean
         default: false
+      dpi:
+        description: With apps enabled, install and open official ByeByeDPI without enabling VPN
+        type: boolean
+        default: false
       expanded:
         description: Run additional Android TV images between the baseline versions
         type: boolean
@@ -40,6 +44,7 @@ jobs:
       H1R0_TV_IMAGE: ${{ matrix.image }}
       H1R0_CAPABILITY_PROBE: '1'
       H1R0_APP_PLATFORM_PROBE: ${{ matrix.apps && '1' || '0' }}
+      H1R0_OFFICIAL_DPI_PROBE: ${{ inputs.apps && inputs.dpi && '1' || '0' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5

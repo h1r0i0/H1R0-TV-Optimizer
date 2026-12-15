@@ -12,8 +12,8 @@ public sealed partial class MainViewModel
     private readonly AndroidAppHistory apkHistory = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "H1R0", "TV Optimizer", "apk-history.db"));
     private AndroidAppPlan? appPlan;
-    private string? downloadedHapp;
-    private ICommand? inspectApp, installApp, downloadHapp, openHapp, vpnHelp, openVpnSettings;
+    private string? downloadedApk;
+    private ICommand? inspectApp, installApp, downloadHapp, openHapp, vpnHelp, openVpnSettings, downloadByeByeDpi, openByeByeDpi;
     private string appManagerReport = "Выберите локальный APK или APKS. Для проверки нужны Android SDK Build Tools и JDK.";
 
     public string AppManagerReport { get => appManagerReport; private set => Set(ref appManagerReport, value); }
@@ -22,17 +22,15 @@ public sealed partial class MainViewModel
     {
         appPlan = null;
         var dialog = new OpenFileDialog { Filter = "Android APK и APKS|*.apk;*.apks", CheckFileExists = true,
-            FileName = downloadedHapp is null ? "" : Path.GetFileName(downloadedHapp),
-            InitialDirectory = downloadedHapp is null ? "" : Path.GetDirectoryName(downloadedHapp) };
+            FileName = downloadedApk is null ? "" : Path.GetFileName(downloadedApk),
+            InitialDirectory = downloadedApk is null ? "" : Path.GetDirectoryName(downloadedApk) };
         if (dialog.ShowDialog() != true) return;
         var tools = apkTools ??= ChooseApkTools();
         if (tools is null) return;
         var target = SelectedDevice!;
         var plan = await new AndroidAppManager(adb!, journal, tools, apkHistory).PrepareAsync(target, dialog.FileName, token);
         if (SelectedDevice != target) return;
-        if (plan.Sha256 == OfficialAndroidApps.HappSha256 &&
-            (plan.Package != OfficialAndroidApps.HappPackage || plan.Signers != OfficialAndroidApps.HappSigner))
-            throw new InvalidDataException("Пакет или сертификат официального APK Happ отличается от ожидаемого.");
+        OfficialAndroidApps.ValidateKnownRelease(plan);
         appPlan = plan;
         AppManagerReport = $"ТВ {plan.Target.Model} · Android API {plan.DeviceSdk}\n{plan.Package} · версия {plan.Version} · " +
             $"установлено: {plan.InstalledVersion?.ToString() ?? "нет"}\nminSdk {plan.MinSdk} · ABI {plan.Abi} · частей {plan.PartCount}\n" +
@@ -52,16 +50,29 @@ public sealed partial class MainViewModel
         Status = "Установка завершена.";
     }), _ => ReadyForChange && appPlan is not null && SelectedDevice?.Id == appPlan.DeviceId);
 
-    public ICommand DownloadHapp => downloadHapp ??= new ActionCommand(_ => RunAsync(async token =>
+    public ICommand DownloadHapp => downloadHapp ??= new ActionCommand(_ => RunAsync(token =>
+        DownloadOfficialAsync($"Happ-{OfficialAndroidApps.HappVersion}", OfficialAndroidApps.DownloadHappAsync, token)), _ => active is null);
+
+    public ICommand DownloadByeByeDpi => downloadByeByeDpi ??= new ActionCommand(_ => RunAsync(token =>
+        DownloadOfficialAsync($"ByeByeDPI-{OfficialAndroidApps.ByeByeDpiVersion}", OfficialAndroidApps.DownloadByeByeDpiAsync, token)), _ => active is null);
+
+    private async Task DownloadOfficialAsync(string name, Func<string, CancellationToken, Task> download, CancellationToken token)
     {
-        var dialog = new SaveFileDialog { Filter = "Android APK|*.apk", FileName = $"Happ-{OfficialAndroidApps.HappVersion}.apk" };
+        var dialog = new SaveFileDialog { Filter = "Android APK|*.apk", FileName = name + ".apk" };
         if (dialog.ShowDialog() != true) return;
-        try { await OfficialAndroidApps.DownloadHappAsync(dialog.FileName, token); }
-        catch (System.Net.Http.HttpRequestException) { throw new IOException("Официальный источник Happ недоступен. Повторите загрузку позже."); }
-        downloadedHapp = dialog.FileName;
-        AppManagerReport = $"Happ {OfficialAndroidApps.HappVersion} скачан, SHA-256 совпал. Выберите «Проверить APK или APKS» перед установкой.";
+        try { await download(dialog.FileName, token); }
+        catch (System.Net.Http.HttpRequestException) { throw new IOException("Официальный источник APK недоступен. Повторите загрузку позже."); }
+        downloadedApk = dialog.FileName;
+        AppManagerReport = $"{name} скачан, SHA-256 совпал. Выберите «Проверить APK или APKS» перед установкой.";
         Status = "Загрузка завершена.";
-    }), _ => active is null);
+    }
+
+    public ICommand OpenByeByeDpi => openByeByeDpi ??= new ActionCommand(_ => RunAsync(async token =>
+    {
+        await OfficialAndroidApps.OpenByeByeDpiAsync(adb!, SelectedDevice!, token);
+        AppManagerReport = "Управляйте ByeByeDPI на ТВ. В VPN-режиме требуется штатное согласие Android. Если переключаетесь между клиентами, сначала завершите другое подключение.";
+        Status = "Android подтвердил запуск ByeByeDPI.";
+    }), _ => ReadyForChange);
 
     public ICommand OpenHapp => openHapp ??= new ActionCommand(_ => RunAsync(async token =>
     {
