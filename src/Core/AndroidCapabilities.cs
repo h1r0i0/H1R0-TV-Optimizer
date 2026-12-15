@@ -19,6 +19,8 @@ public sealed record AndroidCapabilitySnapshot(string? Manufacturer, string? Mod
     public string? ProductName { get; init; }
     public string? HardwareRevision { get; init; }
     public bool InstanceMarkerObserved { get; init; }
+    public IReadOnlyList<string> SupportedAbis { get; init; } = [];
+    public string? Board { get; init; }
     public IReadOnlyList<AndroidReadRoute> Routes { get; init; } = [];
     internal string? TransportId { get; init; }
     internal string? SelectedId { get; init; }
@@ -98,6 +100,10 @@ public sealed class AndroidCapabilities(AdbClient adb)
         var sdk = ParseNumber(await Read("getprop", "ro.build.version.sdk"), 1);
         var androidVersion = await Property("ro.build.version.release");
         var buildDisplay = await Property("ro.build.display.id");
+        var supportedAbis = ParseAbis(await Property("ro.product.cpu.abilist"));
+        if (supportedAbis.Count == 0)
+            supportedAbis = ParseAbis($"{await Property("ro.product.cpu.abi")},{await Property("ro.product.cpu.abi2")}");
+        var board = await Property("ro.product.board");
         var result = new List<AndroidCapability>();
         var routes = new List<AndroidReadRoute>();
         void Add(string name, bool observed, bool advertised = false) =>
@@ -205,9 +211,14 @@ public sealed class AndroidCapabilities(AdbClient adb)
         {
             AndroidVersion = androidVersion, BuildDisplay = buildDisplay, ProductDevice = product.Device,
             ProductName = product.Name, HardwareRevision = product.Revision, InstanceMarkerObserved = instanceMarkerObserved,
-            Routes = routes.AsReadOnly(), TransportId = transportId, SelectedId = selected.Id
+            SupportedAbis = supportedAbis, Board = board, Routes = routes.AsReadOnly(), TransportId = transportId, SelectedId = selected.Id
         };
     }
+
+    internal static IReadOnlyList<string> ParseAbis(string? value) => (value ?? "")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Where(x => x is "armeabi" or "armeabi-v7a" or "arm64-v8a" or "x86" or "x86_64" or "mips" or "mips64" or "riscv64")
+        .Distinct(StringComparer.Ordinal).ToList().AsReadOnly();
 
     private static Guid? ParseBootId(string? value) =>
         Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty ? id : null;

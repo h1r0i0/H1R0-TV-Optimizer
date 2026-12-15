@@ -1,5 +1,28 @@
 using H1R0.TV;
 
+if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, var appJava, var appSigner, var appFixture, var appUpdate])
+{
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(6));
+    var token = deadline.Token;
+    var client = new AdbClient(new AdbProcess(appAdb));
+    var selected = (await client.DevicesAsync(token)).Single(x => x.Id == appSerial && x.Ready);
+    var folder = Directory.CreateTempSubdirectory("h1r0-app-ci-");
+    try
+    {
+        var manager = new AndroidAppManager(client, new RecoveryJournal(Path.Combine(folder.FullName, "recovery.db")),
+            new AndroidApkTools(appAapt, appJava, appSigner));
+        var initial = await manager.PrepareAsync(selected, appFixture, token);
+        Check(initial.InstalledVersion is null && initial.Version == 1);
+        await manager.InstallAsync(selected, initial, token);
+        var update = await manager.PrepareAsync(selected, appUpdate, token);
+        Check(update.InstalledVersion == 1 && update.Version == 2 && update.Signers == initial.Signers);
+        await manager.InstallAsync(selected, update, token);
+        Console.WriteLine("PASS Android TV: SDK verification, actual installation and signed in-place update.");
+    }
+    finally { folder.Delete(true); }
+    return 0;
+}
+
 if (args is ["--android-capabilities", var capabilityAdb, var capabilitySerial, var expectedSdk])
 {
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -289,7 +312,7 @@ var cases = new (string Name, Func<Task> Run)[]
 };
 
 cases = cases.Concat(OptimizationTests.Cases).Concat(FirmwareProfileTests.Cases).Concat(DnsFilteringTests.Cases)
-    .Concat(AiDiagnosticTests.Cases).Concat(AndroidCapabilityTests.Cases).ToArray();
+    .Concat(AiDiagnosticTests.Cases).Concat(AndroidCapabilityTests.Cases).Concat(AndroidAppManagerTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var (name, run) in cases)

@@ -12,7 +12,7 @@ mkdir -p "$ANDROID_AVD_HOME"
 
 "$tools/sdkmanager" --licenses < <(yes) > /dev/null
 packages=(emulator platform-tools "$image")
-if [[ ${H1R0_CAPABILITY_PROBE:-0} != 1 ]]; then
+if [[ ${H1R0_CAPABILITY_PROBE:-0} != 1 || ${H1R0_APP_PLATFORM_PROBE:-0} == 1 ]]; then
     packages+=(platforms\;android-36 build-tools\;36.0.0)
 fi
 "$tools/sdkmanager" --install "${packages[@]}"
@@ -81,6 +81,22 @@ while (( SECONDS < deadline )); do
             # A TV integration test must not use the generic portrait AVD hardware.
             "$adb" -s "$serial" shell wm size
             "$adb" -s "$serial" shell wm density
+            if [[ ${H1R0_APP_PLATFORM_PROBE:-0} == 1 ]]; then
+                app_fixture=$(mktemp -d)
+                keytool -genkeypair -keystore "$app_fixture/fixture.keystore" -storepass changeit -keypass changeit \
+                    -alias fixture -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=H1R0 app test fixture'
+                for version in 1 2; do
+                    sed "s/versionCode=\"1\"/versionCode=\"$version\"/" tests/Tests/AndroidFixture.xml > "$app_fixture/AndroidManifest.xml"
+                    "$build_tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" \
+                        --manifest "$app_fixture/AndroidManifest.xml" -o "$app_fixture/unsigned.apk"
+                    "$build_tools/apksigner" sign --ks "$app_fixture/fixture.keystore" --ks-pass pass:changeit \
+                        --out "$app_fixture/fixture-$version.apk" "$app_fixture/unsigned.apk"
+                done
+                dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-app-platform \
+                    "$adb" "$serial" "$build_tools/aapt2" "$(readlink -f "$(command -v java)")" "$build_tools/lib/apksigner.jar" \
+                    "$app_fixture/fixture-1.apk" "$app_fixture/fixture-2.apk"
+                exit 0
+            fi
             if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
                 sdk_version="${image#*;android-}"
                 dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-capabilities \

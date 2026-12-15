@@ -41,6 +41,13 @@ internal static class AndroidCapabilityTests
         Read(["getprop", "ro.build.version.sdk"], legacy ? "21" : modern ? "31" : "28");
         Read(["getprop", "ro.build.version.release"], legacy ? "5" : modern ? "12" : "9");
         Read(["getprop", "ro.build.display.id"], "test");
+        Read(["getprop", "ro.product.cpu.abilist"], legacy ? "" : "armeabi-v7a,armeabi");
+        if (legacy)
+        {
+            Read(["getprop", "ro.product.cpu.abi"], "armeabi-v7a");
+            Read(["getprop", "ro.product.cpu.abi2"], "armeabi");
+        }
+        Read(["getprop", "ro.product.board"], "oneday");
         var userCommand = legacy ? new[] { "dumpsys", "activity", "users" } : ["am", "get-current-user"];
         var userOutput = legacy ? "ACTIVITY MANAGER USERS\r\n  mCurrentUserId=0\r\n" : "0";
         if (legacy)
@@ -118,6 +125,7 @@ internal static class AndroidCapabilityTests
         var snapshot = await service.CollectAsync(new("tv", "device", null), default);
         Check(snapshot.IdentityObserved && snapshot.Sdk == (legacy ? 21 : modern ? 31 : 28) && snapshot.UserId == 0);
         Check(snapshot.ProductDevice == "oneday" && snapshot.ProductName == "oneday");
+        Check(snapshot.Board == "oneday" && snapshot.SupportedAbis.SequenceEqual(["armeabi-v7a", "armeabi"]));
         Check(snapshot.HomeResolver == (modern ? HomeResolverMethod.CmdPackage : HomeResolverMethod.Pm));
         Check(snapshot.EvidenceFor("android-tv") == CapabilityEvidence.ObservedRead);
         Check(snapshot.EvidenceFor("package-disable-syntax") == CapabilityEvidence.AdvertisedOnly);

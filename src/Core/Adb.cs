@@ -33,7 +33,7 @@ public sealed class AdbProcess : IAdbTransport
     public async Task<AdbResult> RunAsync(string[] arguments, CancellationToken token, string? input = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var seconds = arguments is ["-s" or "-t", _, "install", ..] ? 180 : 15;
+        var seconds = arguments is ["-s" or "-t", _, "install" or "install-multiple", ..] ? 180 : 15;
         deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
         token.ThrowIfCancellationRequested();
         var info = new ProcessStartInfo(executable)
@@ -206,6 +206,13 @@ public sealed class AdbClient(IAdbTransport transport)
     {
         if (!Serial.IsMatch(id)) throw new ArgumentException("Недопустимый идентификатор устройства.");
         return await transport.RunAsync(["-s", id, "shell", .. args], token);
+    }
+
+    internal Task<AdbResult> InstallPackageSetAsync(string id, int user, IReadOnlyList<string> paths, CancellationToken token)
+    {
+        if (!Serial.IsMatch(id) || user < 0 || paths.Count == 0) throw new ArgumentException("Некорректная цель установки.");
+        return transport.RunAsync(["-s", id, paths.Count == 1 ? "install" : "install-multiple",
+            "-r", "--user", user.ToString(CultureInfo.InvariantCulture), .. paths], token);
     }
 
     internal async Task<bool> IsReadyAsync(string id, CancellationToken token)

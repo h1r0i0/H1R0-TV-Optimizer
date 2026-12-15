@@ -1,0 +1,183 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace H1R0.TV;
+
+public sealed record ApkManifest(string Package, long Version, string? Split, int MinSdk, string[] Abis, string[] Signers);
+public sealed record AndroidAppPlan(string File, string Sha256, string Package, long Version, int MinSdk,
+    string Abi, string Signers, int PartCount, long Bytes, long? InstalledVersion, TvIdentity Target,
+    string DeviceId, string TransportId, int DeviceSdk);
+
+public sealed class AndroidApkTools(string aapt2, string java, string apksignerJar)
+{
+    internal async Task<ApkManifest> InspectAsync(string file, int deviceSdk, CancellationToken token)
+    {
+        var badging = await Execute(aapt2, ["dump", "badging", file], token);
+        var certs = await Execute(java, ["-jar", apksignerJar, "verify", "--min-sdk-version",
+            deviceSdk.ToString(CultureInfo.InvariantCulture), "--max-sdk-version",
+            deviceSdk.ToString(CultureInfo.InvariantCulture), "--print-certs", file], token);
+        return Parse(badging, certs);
+    }
+
+    internal static ApkManifest Parse(string badging, string certs)
+    {
+        string header = AdbClient.Lines(badging).FirstOrDefault(x => x.StartsWith("package: ")) ?? "";
+        string? Attr(string name) => Regex.Match(header, $@"\b{name}='([^']+)'") is { Success: true } match ? match.Groups[1].Value : null;
+        var package = Attr("name");
+        var version = Attr("versionCode");
+        var major = Attr("versionCodeMajor");
+        var sdkText = AdbClient.Lines(badging).FirstOrDefault(x =>
+            x.StartsWith("sdkVersion:") || x.StartsWith("minSdkVersion:"))?.Split('\'').ElementAtOrDefault(1);
+        var signers = AdbClient.Lines(certs).Select(x => Regex.Match(x, @"\ASigner #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\z"))
+            .Where(x => x.Success).Select(x => x.Groups[1].Value.ToLowerInvariant()).Distinct().Order().ToArray();
+        if (package is null || !Regex.IsMatch(package, @"\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\z") ||
+            !uint.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var low) ||
+            !int.TryParse(major ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out var high) ||
+            !int.TryParse(sdkText ?? "1", NumberStyles.None, CultureInfo.InvariantCulture, out var sdk) || sdk < 1 || signers.Length == 0)
+            throw new InvalidDataException("APK: не удалось подтвердить манифест или сертификат.");
+        var abis = AdbClient.Lines(badging).Where(x => x.StartsWith("native-code:"))
+            .SelectMany(x => Regex.Matches(x, "'([^']+)'").Select(m => m.Groups[1].Value)).Distinct().Order().ToArray();
+        return new(package, ((long)high << 32) | low, Attr("split"), sdk, abis, signers);
+    }
+
+    private static async Task<string> Execute(string executable, string[] args, CancellationToken token)
+    {
+        if (!Path.IsPathFullyQualified(executable) || !File.Exists(executable))
+            throw new ArgumentException("Укажите инструменты из Android SDK Build Tools и JDK.");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(45));
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var arg in args) info.ArgumentList.Add(arg);
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось запустить инструмент APK.");
+        var output = process.StandardOutput.ReadToEndAsync(limit.Token);
+        var errors = process.StandardError.ReadToEndAsync(limit.Token);
+        try
+        {
+            await process.WaitForExitAsync(limit.Token);
+            await errors;
+            if (process.ExitCode != 0) throw new InvalidDataException("Android SDK отклонил манифест или подпись APK.");
+            return await output;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("Инструмент проверки APK не ответил.");
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+    }
+}
+
+public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, AndroidApkTools tools)
+{
+    public async Task<AndroidAppPlan> PrepareAsync(Device selected, string file, CancellationToken token)
+    {
+        if (!selected.Ready) throw new InvalidOperationException("Подтвердите ADB на ТВ.");
+        var (pinned, transportId) = await adb.PinAsync(selected.Id, token);
+        CheckSelection(selected, transportId);
+        using var staged = await StagedApks.CreateAsync(file, token);
+        return await InspectAsync(pinned, selected.Id, transportId, staged, token);
+    }
+
+    public async Task InstallAsync(Device selected, AndroidAppPlan confirmed, CancellationToken token)
+    {
+        if (!selected.Ready || selected.Id != confirmed.DeviceId)
+            throw new InvalidOperationException("Выбранный ТВ изменился.");
+        using var gate = journal.Lock();
+        var (pinned, transportId) = await adb.PinAsync(selected.Id, token);
+        CheckSelection(selected, transportId);
+        if (transportId != confirmed.TransportId) throw new InvalidOperationException("Подключение изменилось. Повторите анализ APK.");
+        using var staged = await StagedApks.CreateAsync(confirmed.File, token);
+        if (await InspectAsync(pinned, selected.Id, transportId, staged, token) != confirmed)
+            throw new InvalidOperationException("APK, версия приложения или ТВ изменились. Повторите анализ.");
+        journal.RequireNoPendingOtherModules(confirmed.Target);
+        var result = await pinned.InstallPackageSetAsync(selected.Id, confirmed.Target.UserId, staged.Paths, token);
+        if (!result.Success || !AdbClient.Lines(result.Output).Contains("Success"))
+            throw new InvalidOperationException(InstallError(result.Output + "\n" + result.Error));
+        if (await new AndroidPackageDevice(pinned).IdentifyAsync(selected.Id, token) != confirmed.Target ||
+            await InstalledVersion(pinned, selected.Id, confirmed.Target.UserId, confirmed.Package, token) != confirmed.Version)
+            throw new InvalidOperationException("Android принял установку, но результат не подтверждён. Обновите список приложений.");
+    }
+
+    private static void CheckSelection(Device device, string transportId)
+    {
+        if (device.TransportId is not null && device.TransportId != transportId)
+            throw new InvalidOperationException("ТВ переподключён. Обновите выбор.");
+    }
+
+    private async Task<AndroidAppPlan> InspectAsync(AdbClient pinned, string id, string transportId, StagedApks staged, CancellationToken token)
+    {
+        var device = new AndroidPackageDevice(pinned);
+        var identity = await device.IdentifyAsync(id, token);
+        var sdk = AndroidCapabilities.ParseNumber(await Read(pinned, id, token, "getprop", "ro.build.version.sdk"), 1)
+            ?? throw new InvalidOperationException("Уровень API Android неизвестен.");
+        var abiList = await Read(pinned, id, token, "getprop", "ro.product.cpu.abilist");
+        if (AndroidCapabilities.ParseAbis(abiList).Count == 0)
+        {
+            var primary = await Read(pinned, id, token, "getprop", "ro.product.cpu.abi");
+            var secondary = await Read(pinned, id, token, "getprop", "ro.product.cpu.abi2");
+            abiList = primary + "," + secondary;
+        }
+        var manifests = new List<ApkManifest>();
+        foreach (var path in staged.Paths) manifests.Add(await tools.InspectAsync(path, sdk, token));
+        var (apk, abi) = ValidateSet(manifests, sdk, AndroidCapabilities.ParseAbis(abiList).ToArray());
+        var installed = await InstalledVersion(pinned, id, identity.UserId, apk.Package, token);
+        if (installed > apk.Version) throw new InvalidOperationException("На ТВ уже есть более новая версия.");
+        var storage = await Read(pinned, id, token, "df", "-k", "/data");
+        var free = AndroidCapabilities.HasKiBStorage(storage) ? PerformanceSampler.ParseStorage(storage) :
+            AndroidCapabilities.ParseAvailableStorage(await Read(pinned, id, token, "stat", "-f", "-c", "%a:%S", "/data"));
+        if (free is null || free * 1048576 < staged.Bytes * 2 + 64 * 1048576)
+            throw new InvalidOperationException("Недостаточно места или Android не подтвердил свободное место на /data.");
+        if (await device.IdentifyAsync(id, token) != identity) throw new InvalidOperationException("Идентичность ТВ изменилась.");
+        return new(staged.Source, staged.Sha256, apk.Package, apk.Version, manifests.Max(m => m.MinSdk), abi,
+            string.Join(", ", apk.Signers), staged.Paths.Count, staged.Bytes, installed, identity, id, transportId, sdk);
+    }
+
+    internal static (ApkManifest Base, string Abi) ValidateSet(IReadOnlyList<ApkManifest> parts, int sdk, string[] deviceAbis)
+    {
+        var bases = parts.Where(m => m.Split is null).ToArray();
+        if (bases is not [var apk] || parts.Select(x => x.Split).Distinct().Count() != parts.Count ||
+            parts.Any(x => x.Package != apk.Package || x.Version != apk.Version || !x.Signers.SequenceEqual(apk.Signers)))
+            throw new InvalidDataException("APK-комплект неоднозначен либо части отличаются по пакету, версии или подписи.");
+        if (parts.Any(x => x.MinSdk > sdk)) throw new InvalidDataException("Комплект требует более новую версию Android.");
+        var groups = parts.Where(x => x.Abis.Length != 0).ToArray();
+        var abi = deviceAbis.FirstOrDefault(x => groups.All(m => m.Abis.Contains(x, StringComparer.Ordinal)));
+        if (groups.Length != 0 && abi is null)
+            throw new InvalidDataException("Нативные библиотеки APK несовместимы с ABI выбранного ТВ.");
+        return (apk, groups.Length == 0 ? "Без нативных библиотек" : abi!);
+    }
+
+    private static async Task<long?> InstalledVersion(AdbClient device, string id, int user, string package, CancellationToken token)
+    {
+        var dump = await Read(device, id, token, "dumpsys", "package", package);
+        var rows = AdbClient.Lines(dump);
+        if (rows.Contains("Unable to find package: " + package)) return null;
+        var versions = Regex.Matches(dump, @"(?m)^\s*versionCode=(\d+)\b");
+        var flags = rows.Where(x => x.StartsWith("flags=[")).ToArray();
+        if (versions.Count != 1 || !long.TryParse(versions[0].Groups[1].Value, CultureInfo.InvariantCulture, out var code) ||
+            flags.Length != 1 || !rows.Any(x => x.StartsWith($"User {user}:", StringComparison.Ordinal) &&
+                Regex.IsMatch(x, @"\binstalled=true\b")))
+            throw new InvalidOperationException("Исходное состояние пакета для текущего пользователя не подтверждено.");
+        if (Regex.IsMatch(flags[0], @"\b(?:SYSTEM|UPDATED_SYSTEM_APP)\b"))
+            throw new InvalidOperationException("Обновление системных пакетов через менеджер заблокировано.");
+        return code;
+    }
+
+    private static async Task<string> Read(AdbClient device, string id, CancellationToken token, params string[] command)
+    {
+        var result = await device.ReadAsync(id, token, command);
+        if (!result.Success) throw new InvalidOperationException("ТВ не подтвердил данные для установки APK.");
+        return result.Output.Trim();
+    }
+
+    internal static string InstallError(string output) =>
+        output.Contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE", StringComparison.Ordinal) ? "Подпись установленного пакета несовместима. Существующее приложение сохранено." :
+        output.Contains("INSTALL_FAILED_MISSING_SPLIT", StringComparison.Ordinal) ? "Android обнаружил отсутствующую обязательную часть APK." :
+        output.Contains("INSTALL_FAILED_INSUFFICIENT_STORAGE", StringComparison.Ordinal) ? "Android сообщил о недостатке места." :
+        output.Contains("INSTALL_FAILED_NO_MATCHING_ABIS", StringComparison.Ordinal) ? "Android не нашёл подходящий ABI." :
+        output.Contains("INSTALL_FAILED_OLDER_SDK", StringComparison.Ordinal) ? "Для APK нужна более новая версия Android." :
+        "Package Manager отклонил или не подтвердил установку. Проверьте APK и его состояние на ТВ.";
+}

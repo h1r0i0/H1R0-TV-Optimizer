@@ -225,6 +225,15 @@
       <TabItem Header="Приложения">
         <DockPanel Margin="4">
           <StackPanel DockPanel.Dock="Top">
+            <WrapPanel>
+              <Button Content="Проверить APK или APKS" Command="{Binding InspectApp}"/>
+              <Button Content="Установить или обновить" Command="{Binding InstallApp}"/>
+              <Button Content="Скачать официальный Happ" Command="{Binding DownloadHapp}"/>
+              <Button Content="Открыть Happ на ТВ" Command="{Binding OpenHapp}"/>
+              <Button Content="Инструкция Happ" Command="{Binding VpnHelp}"/>
+            </WrapPanel>
+            <TextBox Text="{Binding AppManagerReport, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True"
+                     MaxHeight="165" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Проверка APK"/>
             <TextBlock Text="{Binding ReportOwner}" TextWrapping="Wrap" Margin="0,0,0,6"/>
             <TextBlock Text="Фильтр по идентификатору пакета"/>
             <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Фильтр пакетов"/>

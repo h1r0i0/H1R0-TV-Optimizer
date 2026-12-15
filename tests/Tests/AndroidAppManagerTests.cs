@@ -1,0 +1,80 @@
+using H1R0.TV;
+
+internal static class AndroidAppManagerTests
+{
+    internal static (string Name, Func<Task> Run)[] Cases =>
+    [
+        ("APK native ABI, SDK, package and signing checks", Validate),
+        ("APKS extracts under generated names and rejects duplicate entries", Stage),
+        ("Happ source and Android install errors are narrow", Sources)
+    ];
+
+    private static Task Validate()
+    {
+        const string signature = "397e98abed03c5f263ffaf4e8a1043b2a59f538b99e75cf152fa05a7e8007d8d";
+        var apk = AndroidApkTools.Parse("""
+            package: name='su.happ.proxyutility' versionCode='1773'
+            minSdkVersion:'24'
+            native-code: 'arm64-v8a' 'armeabi-v7a'
+            """, "Signer #1 certificate SHA-256 digest: " + signature);
+        Check(apk.MinSdk == 24 && apk.Version == 1773);
+        Check(AndroidAppManager.ValidateSet([apk], 28, ["armeabi-v7a"]).Abi == "armeabi-v7a");
+        Reject(() => AndroidAppManager.ValidateSet([apk], 23, ["armeabi-v7a"]));
+        Reject(() => AndroidAppManager.ValidateSet([apk], 31, ["x86"]));
+        Reject(() => AndroidAppManager.ValidateSet([apk, apk], 31, ["arm64-v8a"]));
+        Reject(() => AndroidAppManager.ValidateSet([apk, apk with { Split = "cfg", Signers = ["other"] }], 31, ["arm64-v8a"]));
+        Reject(() => AndroidAppManager.ValidateSet([apk, apk with { Split = "cfg", Version = 1200 }], 31, ["arm64-v8a"]));
+        Check(AndroidAppManager.ValidateSet([apk, apk with { Split = "cfg" }], 31, ["arm64-v8a"]).Base == apk);
+        return Task.CompletedTask;
+    }
+
+    private static async Task Stage()
+    {
+        var dir = Directory.CreateTempSubdirectory("h1r0-apk-test-").FullName;
+        try
+        {
+            var archive = Path.Combine(dir, "bundle.apks");
+            void Build(string[] names)
+            {
+                if (File.Exists(archive)) File.Delete(archive);
+                using var zip = System.IO.Compression.ZipFile.Open(archive, System.IO.Compression.ZipArchiveMode.Create);
+                foreach (var name in names)
+                {
+                    using var data = zip.CreateEntry(name).Open();
+                    data.WriteByte(42);
+                }
+            }
+            Build(["../../base.apk", "nested/config.apk"]);
+            using (var result = await StagedApks.CreateAsync(archive, default))
+            {
+                Check(result.Bytes == 2 && result.Paths.Select(Path.GetFileName).SequenceEqual(["part-0.apk", "part-1.apk"]));
+            }
+            Build(["base.apk", "BASE.APK"]);
+            try { using var bad = await StagedApks.CreateAsync(archive, default); }
+            catch (InvalidDataException) { return; }
+            throw new Exception("Duplicate entries accepted");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static Task Sources()
+    {
+        Check(OfficialAndroidApps.AllowedSource(new(OfficialAndroidApps.HappReleases + "/download/4.13.0/Happ.apk")));
+        Check(!OfficialAndroidApps.AllowedSource(new("https://github.com.evil.example/Happ.apk")));
+        Check(!OfficialAndroidApps.AllowedSource(new("http://release-assets.githubusercontent.com/sample")));
+        Check(AndroidAppManager.InstallError("INSTALL_FAILED_UPDATE_INCOMPATIBLE").Contains("Подпись"));
+        return Task.CompletedTask;
+    }
+
+    private static void Reject(Action action)
+    {
+        try { action(); }
+        catch (InvalidDataException) { return; }
+        throw new Exception("Incompatible APK accepted");
+    }
+
+    private static void Check(bool success)
+    {
+        if (!success) throw new Exception("APK manager assertion failed");
+    }
+}

@@ -6,6 +6,10 @@ on:
         description: Run the Android 5 and 7 TV images
         type: boolean
         default: false
+      apps:
+        description: Run signed APK install and update on Android TV API 36
+        type: boolean
+        default: false
   push:
     paths:
       - '.github/workflows/android-capabilities.yml'
@@ -23,10 +27,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(inputs.legacy && '["android-21;android-tv;x86","android-25;android-tv;x86"]' || '["android-26;android-tv;x86","android-28;android-tv;x86","android-31;android-tv;x86","android-36;google-tv;x86_64"]') }}
+        image: ${{ fromJSON(inputs.apps && '["android-36;android-tv;x86_64"]' || inputs.legacy && '["android-21;android-tv;x86","android-25;android-tv;x86"]' || '["android-26;android-tv;x86","android-28;android-tv;x86","android-31;android-tv;x86","android-36;google-tv;x86_64"]') }}
     env:
       H1R0_TV_IMAGE: ${{ matrix.image }}
       H1R0_CAPABILITY_PROBE: '1'
+      H1R0_APP_PLATFORM_PROBE: ${{ inputs.apps && '1' || '0' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
