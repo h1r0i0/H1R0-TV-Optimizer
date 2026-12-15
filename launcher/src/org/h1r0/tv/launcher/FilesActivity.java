@@ -152,7 +152,7 @@ public final class FilesActivity extends Activity {
             items.add(new Item("▸ "+entry.getValue().label,entry.getKey(),true));
         title.setText("Файлы · накопители");
         render();
-        previous.setEnabled(false);next.setEnabled(false);updateControls();
+        contextual(previous,false);contextual(next,false);updateControls();
     }
     private void goUp(){
         if(busy||rootKey==null)return;
@@ -168,7 +168,7 @@ public final class FilesActivity extends Activity {
         final Root root=roots().get(key);
         if(root==null){toast("Накопитель отключён");showRoots();return;}
         title.setText(root.label+(path.isEmpty()?"":" / "+path));
-        details.setText("Чтение папки…");previous.setEnabled(false);next.setEnabled(false);updateControls();
+        details.setText("Чтение папки…");contextual(previous,false);contextual(next,false);updateControls();
         new Thread(()->{
             ArrayList<Item> visible=new ArrayList<>();int total=0;boolean failed=false;
             try{
@@ -192,8 +192,8 @@ public final class FilesActivity extends Activity {
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||generation!=renderGeneration)return;
                 items.clear();items.addAll(visible);render();
-                previous.setEnabled(requestedPage>0);
-                next.setEnabled((requestedPage+1)*PAGE<count);
+                contextual(previous,requestedPage>0);
+                contextual(next,(requestedPage+1)*PAGE<count);
                 updateControls();
                 if(error)details.setText("Нет доступа к папке или накопитель отключён.");
                 else if(count==0)details.setText("Папка пуста."+pendingHint());
@@ -415,7 +415,7 @@ public final class FilesActivity extends Activity {
     private void transfer(){
         final String fromRoot=pendingRoot,fromPath=pendingFile,toRoot=rootKey,toFolder=relative;
         final boolean doMove=moving;
-        busy=true;renderGeneration++;previous.setEnabled(false);next.setEnabled(false);updateControls();
+        busy=true;renderGeneration++;contextual(previous,false);contextual(next,false);updateControls();
         new Thread(()->{
             String message;boolean completed=false;
             try{

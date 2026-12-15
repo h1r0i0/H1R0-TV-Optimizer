@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 25
     env:
       H1R0_PREVIEW_ONLY: ${{ inputs.home_candidate && '0' || '1' }}
-      H1R0_APPLICATION_ID: ${{ inputs.home_candidate && 'com.h1r0.tvhome.h1r0home' || 'com.h1r0.tvhome.visualp0e' }}
+      H1R0_APPLICATION_ID: ${{ inputs.home_candidate && 'com.h1r0.tvhome.h1r0home' || 'com.h1r0.tvhome.visualp0f' }}
     steps:
       - uses: actions/checkout@v4
         with:

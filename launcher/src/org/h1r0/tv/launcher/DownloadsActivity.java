@@ -63,7 +63,7 @@ public final class DownloadsActivity extends Activity {
         actions.addView(button("Выбрать APK", this::pickApk), weighted());
         form.addView(actions);
         link = input("HTTPS-ссылка на сайт или файл", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        filename = input("Имя файла (необязательно), например app.apk", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        filename = input("Имя файла (необязательно)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         form.addView(link);
         form.addView(filename);
         LinearLayout links = new LinearLayout(this);
@@ -452,7 +452,7 @@ public final class DownloadsActivity extends Activity {
     private Button button(String label, Runnable action) {
         Button b = new Button(this);
         b.setId(View.generateViewId()); b.setText(label); b.setAllCaps(false);
-        b.setFocusable(true); b.setTextColor(light ? 0xff25232e : Color.WHITE); b.setBackground(surface(false));
+        b.setFocusableInTouchMode(true); b.setTextColor(light ? 0xff25232e : Color.WHITE); b.setBackground(surface(false));
         b.setOnFocusChangeListener((v, focused) -> b.setBackground(surface(focused)));
         b.setOnClickListener(v -> action.run());
         return b;
