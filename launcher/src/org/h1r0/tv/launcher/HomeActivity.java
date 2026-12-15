@@ -10,6 +10,8 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -45,6 +47,9 @@ public final class HomeActivity extends Activity {
     private FrameLayout renderedRoot;
     private ImageView wallpaperImage;
     private boolean suppressWallpaper;
+    private boolean suppressArtwork;
+    private TextView shelfTitle;
+    private TextView shelfDetail;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -67,13 +72,16 @@ public final class HomeActivity extends Activity {
         if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
                 level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             suppressWallpaper = true;
+            suppressArtwork = true;
             dropWallpaper();
+            // Avoid rebuilding artwork on memory-pressure callbacks. The next render uses Lite mode.
         }
     }
 
     @Override public void onLowMemory() {
         super.onLowMemory();
         suppressWallpaper = true;
+        suppressArtwork = true;
         dropWallpaper();
     }
 
@@ -100,7 +108,8 @@ public final class HomeActivity extends Activity {
         panel = Color.parseColor(blue ? "#182639" : "#261E35");
         FrameLayout root = new FrameLayout(this);
         renderedRoot = root;
-        root.setBackgroundColor(Color.parseColor("#101016"));
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[] {0xff272438, 0xff191b25, 0xff101016}));
         File art = new File(getFilesDir(), "wallpaper.jpg");
         // Lite mode is the default even for users who previously imported art.
         // Wallpapers are a separate opt-in; memory pressure overrides it.
@@ -118,11 +127,13 @@ public final class HomeActivity extends Activity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(36), dp(20), dp(36), dp(20));
+        content.setPadding(dp(42), dp(24), dp(42), dp(18));
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout title = new LinearLayout(this);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading = text("H1R0 Launcher", 30);
+        TextView heading = text("H1R0 Launcher", 20);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
@@ -130,8 +141,8 @@ public final class HomeActivity extends Activity {
         TextClock clock = new TextClock(this);
         clock.setFormat24Hour("HH:mm");
         clock.setFormat12Hour("h:mm a");
-        clock.setTextSize(25);
-        clock.setTextColor(accent);
+        clock.setTextSize(20);
+        clock.setTextColor(0xffe6e3ec);
         title.addView(clock);
         content.addView(title);
 
@@ -139,14 +150,7 @@ public final class HomeActivity extends Activity {
         Button settings = action("Настройки", () -> launch(new Intent(Settings.ACTION_SETTINGS)));
         toolbar.addView(settings, weighted());
         toolbar.addView(action("Загрузки", () -> launch(new Intent(this, DownloadsActivity.class))), weighted());
-        toolbar.addView(action("Оформление", this::appearance), weighted());
-        toolbar.addView(action("Сортировка", this::sort), weighted());
-        toolbar.addView(action(showHidden ? "Все приложения" : "Скрытые", () -> {
-            showHidden = !showHidden;
-            selectedApp = null;
-            page = 0;
-            render();
-        }), weighted());
+        toolbar.addView(action("Ещё", this::launcherMenu), weighted());
         // Keep D-pad horizontal movement inside the visible toolbar instead of
         // relying on geometric focus search between unrelated app rows.
         for (int i = 0; i < toolbar.getChildCount(); i++) {
@@ -155,17 +159,40 @@ public final class HomeActivity extends Activity {
             item.setNextFocusRightId(toolbar.getChildAt(Math.min(toolbar.getChildCount() - 1, i + 1)).getId());
         }
         content.addView(toolbar);
-
+        // A lightweight top shelf follows the selected app; no adverts, video or network calls.
+        LinearLayout shelf = new LinearLayout(this);
+        shelf.setOrientation(LinearLayout.VERTICAL);
+        shelf.setGravity(Gravity.CENTER_VERTICAL);
+        shelf.setPadding(dp(12), dp(10), dp(12), dp(10));
+        shelfTitle = text("Ваши приложения", 32);
+        shelfTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        shelfTitle.setSingleLine(true);
+        shelfTitle.setEllipsize(TextUtils.TruncateAt.END);
+        shelfDetail = text("Выберите приложение пультом", 16);
+        shelfDetail.setTextColor(0xffc7c5d0);
+        shelf.addView(shelfTitle);
+        shelf.addView(shelfDetail);
+        int heightDp = getResources().getConfiguration().screenHeightDp;
+        content.addView(shelf, new LinearLayout.LayoutParams(-1, dp(Math.max(66, Math.min(132, heightDp / 5)))));
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setClipChildren(false);
+        scroll.setVerticalScrollBarEnabled(false);
         content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setClipChildren(false);
+        rows.setClipToPadding(false);
+        rows.setPadding(dp(6), dp(8), dp(6), dp(8));
         scroll.addView(rows);
         List<AppEntry> apps = apps();
         View initial = null;
         LinearLayout row = null;
-        int columns = Math.max(2, Math.min(5, getResources().getConfiguration().screenWidthDp / 180));
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        int columns = Math.max(2, Math.min(5, (widthDp - 84) / 140));
+        int tileHeight = Math.max(74, Math.min(150, (widthDp - 84 - columns * 16) / columns * 9 / 16));
+        boolean artwork = artworkEnabled();
         int size = WallpaperLimits.pageSize(columns);
         int pages = WallpaperLimits.pageCount(apps.size(), size);
         page = WallpaperLimits.clampPage(page, pages);
@@ -179,35 +206,39 @@ public final class HomeActivity extends Activity {
         for (int i = first; i < end; i++) {
             if ((i - first) % columns == 0) {
                 row = new LinearLayout(this);
+                row.setClipChildren(false);
+                row.setClipToPadding(false);
+                if (i == first) {
+                    // The first row is a dock-like shelf, not an extra app list.
+                    GradientDrawable dock = new GradientDrawable();
+                    dock.setCornerRadius(dp(22));
+                    dock.setColor(0x24ffffff);
+                    dock.setStroke(dp(1), 0x30ffffff);
+                    row.setBackground(dock);
+                }
                 rows.addView(row);
             }
             AppEntry entry = apps.get(i);
             ResolveInfo app = entry.info;
             String key = entry.key;
-            Button card = action((entry.starred ? "★ " : "") + entry.label + (entry.tv ? "" : " · mobile"), () -> {
-                    if (showHidden) edit(app);
-                    else {
-                        preferences.edit().putLong("recent:" + key, System.currentTimeMillis()).apply();
-                        launch(new Intent(Intent.ACTION_MAIN).addCategory(entry.tv ? Intent.CATEGORY_LEANBACK_LAUNCHER : Intent.CATEGORY_LAUNCHER)
-                            .setComponent(new ComponentName(app.activityInfo.packageName, app.activityInfo.name)));
-                    }
-                });
-            card.setMinHeight(dp(82));
-            card.setSingleLine(true);
-            card.setEllipsize(TextUtils.TruncateAt.END);
-            card.setOnLongClickListener(v -> { edit(app); return true; });
-            card.setOnFocusChangeListener((v, focused) -> {
-                paint(card, focused);
-                if (focused) selectedApp = key;
+            FrameLayout card = appTile(entry, tileHeight, artwork, () -> {
+                if (showHidden) edit(app);
+                else {
+                    preferences.edit().putLong("recent:" + key, System.currentTimeMillis()).apply();
+                    launch(new Intent(Intent.ACTION_MAIN).addCategory(entry.tv ? Intent.CATEGORY_LEANBACK_LAUNCHER : Intent.CATEGORY_LAUNCHER)
+                        .setComponent(new ComponentName(app.activityInfo.packageName, app.activityInfo.name)));
+                }
             });
-            row.addView(card, weighted());
+            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, dp(tileHeight), 1);
+            tileParams.setMargins(dp(8), dp(8), dp(8), dp(8));
+            row.addView(card, tileParams);
             if (initial == null || key.equals(selectedApp)) initial = card;
         }
         if (apps.isEmpty()) rows.addView(text(showHidden ? "Список скрытых приложений пуст" :
             "Установленные ТВ-приложения появятся здесь", 18));
         if (row != null) {
             for (int i = row.getChildCount(); i < columns; i++)
-                row.addView(new View(this), weighted());
+                row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(tileHeight), 1));
         }
 
         if (pages > 1) {
@@ -225,7 +256,7 @@ public final class HomeActivity extends Activity {
         }
 
         TextView hint = text(showHidden ? "OK — показать приложение" :
-            "Удерживайте OK, чтобы добавить в избранное или скрыть приложение", 15);
+            "Удерживайте OK для меню приложения", 13);
         hint.setTextColor(Color.parseColor("#C4B8D3"));
         content.addView(hint);
         setContentView(root);
@@ -233,6 +264,114 @@ public final class HomeActivity extends Activity {
         if (!firstFocus.requestFocus()) {
             root.post(() -> { if (!root.hasFocus()) firstFocus.requestFocus(); });
         }
+    }
+
+    private void launcherMenu() {
+        new AlertDialog.Builder(this).setTitle("H1R0").setItems(
+            new String[] {"Оформление", "Сортировка", showHidden ? "Все приложения" : "Скрытые приложения"},
+            (dialog, index) -> {
+                if (index == 0) appearance();
+                else if (index == 1) sort();
+                else {
+                    showHidden = !showHidden;
+                    selectedApp = null;
+                    page = 0;
+                    render();
+                }
+            }).show();
+    }
+
+    private boolean artworkEnabled() {
+        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        boolean capable = manager != null && !manager.isLowRamDevice() && manager.getMemoryClass() >= 128;
+        return !suppressArtwork && preferences.getBoolean("artworkEnabled", capable);
+    }
+
+    // Only visible tiles hold small, local app artwork; do not retain a cross-page cache.
+    // The original drawable may temporarily require more memory, hence the opt-out and pressure fallback.
+    private Bitmap tileArtwork(AppEntry entry, boolean banner) {
+        try {
+            Drawable source = banner ? entry.info.activityInfo.loadBanner(getPackageManager()) :
+                entry.info.loadIcon(getPackageManager());
+            if (source == null) return null;
+            int width = banner ? 256 : 80;
+            int height = banner ? 144 : 80;
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            int sw = source.getIntrinsicWidth(), sh = source.getIntrinsicHeight();
+            if (sw <= 0 || sh <= 0) { sw = width; sh = height; }
+            float ratio = Math.min((float) width / sw, (float) height / sh);
+            int w = Math.max(1, Math.round(sw * ratio)), h = Math.max(1, Math.round(sh * ratio));
+            source.setBounds((width-w)/2, (height-h)/2, (width+w)/2, (height+h)/2);
+            source.draw(new Canvas(bitmap));
+            return bitmap;
+        } catch (RuntimeException | OutOfMemoryError ex) {
+            return null;
+        }
+    }
+
+    private FrameLayout appTile(AppEntry entry, int height, boolean artwork, Runnable execute) {
+        FrameLayout tile = new FrameLayout(this);
+        tile.setId(View.generateViewId());
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setClipToOutline(true);
+        tile.setContentDescription(entry.label + (entry.starred ? ", избранное" : "") + (entry.tv ? "" : ", мобильное приложение"));
+        tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        tile.setOnClickListener(v -> execute.run());
+        tile.setOnLongClickListener(v -> { edit(entry.info); return true; });
+        Bitmap banner = artwork && entry.tv ? tileArtwork(entry, true) : null;
+        if (banner != null) {
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(banner);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            tile.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            LinearLayout inner = new LinearLayout(this);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setGravity(Gravity.CENTER);
+            inner.setPadding(dp(8), dp(4), dp(8), dp(4));
+            inner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            Bitmap icon = artwork ? tileArtwork(entry, false) : null;
+            if (icon != null) {
+                ImageView image = new ImageView(this);
+                image.setImageBitmap(icon);
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                int edge = Math.min(50, height / 2);
+                inner.addView(image, new LinearLayout.LayoutParams(dp(edge), dp(edge)));
+            }
+            TextView label = text((entry.starred ? "★ " : "") + entry.label, icon == null ? 18 : 14);
+            label.setGravity(Gravity.CENTER);
+            label.setMaxLines(2);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            inner.addView(label, new LinearLayout.LayoutParams(-1, -2));
+            tile.addView(inner, new FrameLayout.LayoutParams(-1, -1));
+        }
+        tile.setOnFocusChangeListener((v, focused) -> {
+            paintTile(tile, focused, artwork);
+            if (focused) {
+                selectedApp = entry.key;
+                shelfTitle.setText(entry.label);
+                shelfDetail.setText((entry.starred ? "Избранное · " : "") +
+                    (entry.tv ? "Приложение для ТВ" : "Мобильное приложение") + " · OK — открыть");
+            }
+        });
+        paintTile(tile, false, false);
+        return tile;
+    }
+
+    private void paintTile(FrameLayout tile, boolean focused, boolean animate) {
+        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            focused ? new int[] {0xff575364, 0xff37303f} : new int[] {0xff373644, 0xff252630});
+        surface.setCornerRadius(dp(16));
+        surface.setStroke(dp(1), focused ? 0xffece8f5 : 0x33ffffff);
+        tile.setBackground(surface);
+        tile.setTranslationZ(focused ? dp(8) : 0);
+        tile.animate().cancel();
+        float scale = focused ? 1.06f : 1f;
+        if (animate) tile.animate().scaleX(scale).scaleY(scale).setDuration(150).start();
+        else { tile.setScaleX(scale); tile.setScaleY(scale); }
     }
 
     private void changePage(int delta, int pages) {
@@ -309,7 +448,7 @@ public final class HomeActivity extends Activity {
     private void appearance() {
         new AlertDialog.Builder(this).setTitle("Оформление").setItems(
             new String[] { "Фиолетовая тема", "Синяя тема", "Выбрать обои", "Убрать обои",
-                "Экономный режим (без обоев)", "Включить обои (расход ОЗУ выше)" }, (dialog, index) -> {
+                "Экономный режим (без обоев и иконок)", "Включить обои (расход ОЗУ выше)", "Включить иконки приложений" }, (dialog, index) -> {
                 if (index < 2) preferences.edit().putBoolean("blue", index == 1).apply();
                 else if (index == 2) {
                     try {
@@ -321,7 +460,10 @@ public final class HomeActivity extends Activity {
                     if (file.isFile() && !file.delete()) message("Не удалось удалить обои.");
                     preferences.edit().putBoolean("wallpaperEnabled", false).apply();
                 } else if (index == 4) {
-                    preferences.edit().putBoolean("wallpaperEnabled", false).apply();
+                    preferences.edit().putBoolean("wallpaperEnabled", false).putBoolean("artworkEnabled", false).apply();
+                } else if (index == 6) {
+                    if (suppressArtwork) message("Иконки временно отключены из-за нехватки памяти.");
+                    else preferences.edit().putBoolean("artworkEnabled", true).apply();
                 } else if (!suppressWallpaper) {
                     preferences.edit().putBoolean("wallpaperEnabled", true).apply();
                 } else {
@@ -414,9 +556,9 @@ public final class HomeActivity extends Activity {
 
     private void paint(Button button, boolean focused) {
         GradientDrawable surface = new GradientDrawable();
-        surface.setCornerRadius(dp(10));
-        surface.setColor(focused ? Color.parseColor("#503774") : panel);
-        if (focused) surface.setStroke(dp(3), accent);
+        surface.setCornerRadius(dp(18));
+        surface.setColor(focused ? 0xff555162 : 0x28ffffff);
+        surface.setStroke(dp(1), focused ? 0xffe8e4f2 : 0x30ffffff);
         button.setBackground(surface);
     }
 
