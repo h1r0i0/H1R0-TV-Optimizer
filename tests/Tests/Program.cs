@@ -1,6 +1,7 @@
 using H1R0.TV;
 
-if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, var appJava, var appSigner, var appFixture, var appUpdate])
+if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, var appJava, var appSigner,
+    var appFixture, var appUpdate, var appConflict])
 {
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(6));
     var token = deadline.Token;
@@ -17,11 +18,19 @@ if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, v
         var update = await manager.PrepareAsync(selected, appUpdate, token);
         Check(update.InstalledVersion == 1 && update.Version == 2 && update.Signers == initial.Signers && update.PartCount == 2);
         await manager.InstallAsync(selected, update, token);
+        var conflicting = await manager.PrepareAsync(selected, appConflict, token);
+        Check(conflicting.InstalledVersion == 2 && conflicting.Signers != update.Signers);
+        bool rejected = false;
+        try { await manager.InstallAsync(selected, conflicting, token); }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("Подпись установленного пакета несовместима", StringComparison.Ordinal))
+        { rejected = true; }
+        Check(rejected);
+        Check((await manager.PrepareAsync(selected, appUpdate, token)).InstalledVersion == 2);
         var (pinned, _) = await client.PinAsync(appSerial, token);
         var paths = await pinned.ReadAsync(appSerial, token, "pm", "path", "--user",
             update.Target.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture), update.Package);
         Check(paths.Success && AdbClient.Lines(paths.Output).Count(x => x.StartsWith("package:")) == 2);
-        Console.WriteLine("PASS Android TV: SDK verification, actual installation and signed split update.");
+        Console.WriteLine("PASS Android TV: signed installation, split update and preservation after signature mismatch.");
     }
     finally { folder.Delete(true); }
     return 0;

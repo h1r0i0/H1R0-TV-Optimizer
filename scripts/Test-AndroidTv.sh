@@ -88,11 +88,17 @@ while (( SECONDS < deadline )); do
                 app_fixture=$(mktemp -d)
                 keytool -genkeypair -keystore "$app_fixture/fixture.keystore" -storepass changeit -keypass changeit \
                     -alias fixture -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=H1R0 app test fixture'
-                for version in 1 2; do
+                for version in 1 2 3; do
+                    fixture_key="$app_fixture/fixture.keystore"
+                    if [[ "$version" == 3 ]]; then
+                        fixture_key="$app_fixture/conflict.keystore"
+                        keytool -genkeypair -keystore "$fixture_key" -storepass changeit -keypass changeit \
+                            -alias conflict -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=H1R0 conflict fixture'
+                    fi
                     sed "s/versionCode=\"1\"/versionCode=\"$version\"/" tests/Tests/AndroidFixture.xml > "$app_fixture/AndroidManifest.xml"
                     "$build_tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" \
                         --manifest "$app_fixture/AndroidManifest.xml" -o "$app_fixture/unsigned.apk"
-                    "$build_tools/apksigner" sign --ks "$app_fixture/fixture.keystore" --ks-pass pass:changeit \
+                    "$build_tools/apksigner" sign --ks "$fixture_key" --ks-pass pass:changeit \
                         --out "$app_fixture/fixture-$version.apk" "$app_fixture/unsigned.apk"
                 done
                 cat > "$app_fixture/AndroidManifest.xml" <<'EOF'
@@ -109,7 +115,7 @@ EOF
                 (cd "$app_fixture" && zip -q update.apks fixture-2.apk feature.apk)
                 dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-app-platform \
                     "$adb" "$serial" "$build_tools/aapt2" "$(readlink -f "$(command -v java)")" "$build_tools/lib/apksigner.jar" \
-                    "$app_fixture/fixture-1.apk" "$app_fixture/update.apks"
+                    "$app_fixture/fixture-1.apk" "$app_fixture/update.apks" "$app_fixture/fixture-3.apk"
                 exit 0
             fi
             if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
