@@ -29,13 +29,13 @@ jobs:
         run: |
           cp -r project/h1r0-overlay upstream/
           cd upstream
-          python3 h1r0-overlay/customize.py
+          H1R0_PREVIEW_ONLY=1 python3 h1r0-overlay/customize.py
       - name: Build and unit test
         run: |
           "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
           cd upstream/launcher
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease -PlauncherApplicationId=com.h1r0.tvhome.v2refined2 --no-daemon --console=plain
+          ./gradlew testReleaseUnitTest assembleRelease -PlauncherApplicationId=com.h1r0.tvhome.codexpreview --no-daemon --console=plain
       - name: Save unit test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -47,17 +47,19 @@ jobs:
       - name: Verify and package
         run: |
           mkdir -p candidate
-          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk candidate/H1R0-TV-V2-Refined2.apk
+          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk candidate/H1R0-TV-CodexPreview.apk
           cp upstream/LICENSE candidate/LICENSE.txt
           cp upstream/launcher/FONT-LICENSE-OFL.txt candidate/FONT-LICENSE-OFL.txt
           cp upstream/themes/aerial/CREDITS.md candidate/AERIAL-CREDITS.md
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs candidate/H1R0-TV-V2-Refined2.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/H1R0-TV-V2-Refined2.apk > candidate/APK_INFO.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs candidate/H1R0-TV-CodexPreview.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree candidate/H1R0-TV-CodexPreview.apk AndroidManifest.xml > candidate/manifest.txt
+          if grep -F 'android.intent.category.HOME' candidate/manifest.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/H1R0-TV-CodexPreview.apk > candidate/APK_INFO.txt
           cat candidate/APK_INFO.txt
           cd candidate
-          sha256sum H1R0-TV-V2-Refined2.apk > SHA256SUMS.txt
+          sha256sum H1R0-TV-CodexPreview.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: H1R0-TV-V2-Refined2
+          name: H1R0-TV-CodexPreview
           path: candidate/
           retention-days: 7

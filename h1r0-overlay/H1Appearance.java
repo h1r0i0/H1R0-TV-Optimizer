@@ -84,14 +84,15 @@ final class H1Appearance {
     static boolean alternateHome(String pkg){
         return "com.gathin.tvhome".equals(pkg) || "com.google.android.tvlauncher".equals(pkg)
             || "com.h1r0.tvhome.preview".equals(pkg) || "com.h1r0.tvhome.v2polish".equals(pkg)
-            || "com.h1r0.tvhome.v2refined".equals(pkg) || "com.h1r0.tvhome.v2refined2".equals(pkg);
+            || "com.h1r0.tvhome.v2refined".equals(pkg) || "com.h1r0.tvhome.v2refined2".equals(pkg)
+            || "com.h1r0.tvhome.codexpreview".equals(pkg) || "org.h1r0.tv.launcher".equals(pkg);
     }
     private int categoryIcon(String name){
         if(name.equals(t("Главный экран","Home screen")))return R.drawable.h1_ic_home;
         if(name.equals(t("Заставка и галерея","Screensaver & gallery")))return R.drawable.h1_ic_photo;
         if(name.equals(t("Приложения и предпросмотр","Apps & previews")))return R.drawable.h1_ic_apps;
         if(name.equals(t("Сеть и Wi-Fi","Network & Wi-Fi")))return R.drawable.h1_ic_wifi;
-        if(name.equals(t("Дополнительно","Advanced")))return R.drawable.h1_ic_sliders;
+        if(name.equals(t("Память и производительность","Memory & performance")))return R.drawable.h1_ic_sliders;
         return 0;
     }
     private void begin(String title,String subtitle,boolean wide){
@@ -191,11 +192,44 @@ final class H1Appearance {
     private String percent(int n){return n+"%";}
     private void root(){
         begin(t("Настройки","Settings"),t("Настрой свой главный экран","Make Home yours"),false);
-        row(t("Главный экран","Home screen"),"›",t("Размер плиток, док, часы, порядок приложений и обои.","Tiles, dock, clock, order and wallpaper."),()->enter(this::home));
-        row(t("Заставка и галерея","Screensaver & gallery"),"›",t("Фотографии, время бездействия, часы и полноэкранный просмотр.","Photos, idle timer, clock and full-screen preview."),()->enter(this::screensaver));
-        row(t("Приложения и предпросмотр","Apps & previews"),"›",t("Top Shelf, яркость, затемнение и стиль карточек.","Top Shelf, artwork, shading and tiles."),()->enter(this::previews));
         row(t("Сеть и Wi-Fi","Network & Wi-Fi"),"›",t("Состояние сети, доступные сети и подключение.","Connection status, available networks and connection."),()->enter(this::wifi));
-        row(t("Дополнительно","Advanced"),"›",t("Анимации, восстановление оформления и системные настройки.","Animations, appearance reset and system settings."),()->enter(this::advanced));
+        row(t("Bluetooth и устройства","Bluetooth & devices"),"›",t("Открывает штатное меню сопряжения.","Opens Android pairing settings."),
+            ()->openSystem(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+        row(t("Экран и звук","Display & sound"),"›",t("Штатные параметры изображения и звука.","Android display and sound settings."),()->enter(this::displaySound));
+        row(t("Главный экран","Home screen"),"›",t("Размер плиток, док, часы, порядок приложений и обои.","Tiles, dock, clock, order and wallpaper."),()->enter(this::home));
+        row(t("Приложения и предпросмотр","Apps & previews"),"›",t("Top Shelf, яркость, затемнение и стиль карточек.","Top Shelf, artwork, shading and tiles."),()->enter(this::previews));
+        row(t("Пульт и управление","Remote & controls"),"›",t("Управление стрелками, OK и Назад.","Navigation with arrows, OK and Back."),()->enter(this::remoteHelp));
+        row(t("Заставка и галерея","Screensaver & gallery"),"›",t("Фотографии, время бездействия, часы и полноэкранный просмотр.","Photos, idle timer, clock and full-screen preview."),()->enter(this::screensaver));
+        row(t("Память и производительность","Memory & performance"),"›",t("Состояние памяти, анимации и эффекты.","Memory status, animations and visual effects."),()->enter(this::advanced));
+        row(t("Обновления","Updates"),"›",t("Открывает штатное меню обновлений приставки.","Opens the device's update settings."),
+            ()->openSystem("android.settings.SYSTEM_UPDATE_SETTINGS"));
+        row(t("Информация об устройстве","Device information"),"›",t("Модель, Android и версия сборки.","Model, Android version and build."),()->enter(this::deviceInfo));
+        row(t("Восстановление","Recovery"),"›",t("Сброс оформления и штатный выбор HOME.","Reset appearance and Android Home selection."),()->enter(this::recovery));
+        focus();
+    }
+    private void openSystem(String action){open(SystemSettings.intent(host, action));}
+    private void displaySound(){
+        begin(t("Экран и звук","Display & sound"),t("Системные параметры","Android settings"),false);
+        row(t("Экран","Display"),"›",t("Разрешение и другие параметры экрана.","Resolution and display settings."),
+            ()->openSystem(android.provider.Settings.ACTION_DISPLAY_SETTINGS));
+        row(t("Звук","Sound"),"›",t("Параметры вывода звука.","Audio output settings."),
+            ()->openSystem(android.provider.Settings.ACTION_SOUND_SETTINGS));
+        focus();
+    }
+    private void remoteHelp(){
+        begin(t("Пульт и управление","Remote & controls"),t("Управление на главном экране","Using the Home screen"),false);
+        row(t("Удержание OK","Hold OK"),"",t("Меню плитки и действия с приложением.","Tile menu and app actions."),()->{});
+        row(t("Назад","Back"),"",t("Возвращает в предыдущий раздел.","Returns to the previous section."),()->{});
+        row(t("Настройки Bluetooth","Bluetooth settings"),"›",t("Открывает штатные настройки пульта.","Opens Android remote pairing settings."),
+            ()->openSystem(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+        focus();
+    }
+    private void deviceInfo(){
+        begin(t("Информация об устройстве","Device information"),t("Данные Android","Android device details"),false);
+        row(t("Модель","Model"),"",android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL,()->{});
+        row("Android","",android.os.Build.VERSION.RELEASE+" · API "+android.os.Build.VERSION.SDK_INT,()->{});
+        row(t("Сборка","Build"),"",android.os.Build.DISPLAY,()->{});
+        row(t("Сведения Android","Android device info"),"›","",()->openSystem(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS));
         focus();
     }
     private void home(){
@@ -236,9 +270,20 @@ final class H1Appearance {
     }
     private void advanced(){
         Config c=Config.load(host);
-        begin(t("Дополнительно","Advanced"),t("Производительность и система","Performance and system"),false);
+        begin(t("Память и производительность","Memory & performance"),t("Оценка на момент открытия","Snapshot taken when opened"),false);
+        android.app.ActivityManager manager=(android.app.ActivityManager)host.getSystemService(Context.ACTIVITY_SERVICE);
+        if(manager!=null){
+            android.app.ActivityManager.MemoryInfo memory=new android.app.ActivityManager.MemoryInfo();
+            manager.getMemoryInfo(memory);
+            row(t("Доступная память","Available memory"),memory.availMem/1048576+" MiB",
+                t("Общий объём ОЗУ: ","Total RAM: ")+memory.totalMem/1048576+" MiB",()->{});
+        }
         row(t("Анимации","Animations"),on(c.animations),t("Выключи для слабых устройств.","Turn off for slower devices."),()->bool(t("Анимации","Animations"),"animations",c.animations));
         row(t("Расширенные эффекты","Advanced effects"),on(c.advancedEffects),t("Могут увеличить нагрузку на GPU.","May increase GPU load."),()->bool(t("Расширенные эффекты","Advanced effects"),"advanced_effects",c.advancedEffects));
+        focus();
+    }
+    private void recovery(){
+        begin(t("Восстановление","Recovery"),t("Оформление и главный экран","Appearance and Home launcher"),false);
         row(t("Сброс оформления","Reset appearance"),"›",t("Вернуть параметры темы. Импортированные фото сохраняются.","Restore theme settings. Imported photos stay."),()->enter(()->{
             begin(t("Сброс оформления","Reset appearance"),t("Фотографии не удаляются","Photos are not deleted"),false);
             row(t("Вернуть настройки темы","Restore theme defaults"),"","",()->{
