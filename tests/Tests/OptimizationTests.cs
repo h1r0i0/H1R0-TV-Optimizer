@@ -67,6 +67,9 @@ internal static class OptimizationTests
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"{tv.Identity.Serial}\n{tv.Identity.UserId}")));
         var record = Path.Combine(folder, hash + ".json");
+        Check(journal.HomeRecordPath(tv.Identity) == record);
+        Check(journal.ValidateHomeFolder(folder) == folder);
+        Throws<ArgumentException>(() => journal.ValidateHomeFolder(Path.Combine(Path.GetDirectoryName(path)!, "homes")));
         File.WriteAllText(record, "legacy or corrupted");
         await ThrowsAsync<InvalidOperationException>(() => service.ApplyAsync(plan, default));
         Check(tv.Writes.Count == 0 && journal.List().Count == 0 && File.Exists(record));

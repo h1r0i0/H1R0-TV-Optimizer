@@ -21,15 +21,29 @@ public sealed class RecoveryJournal(string databasePath)
             throw new InvalidOperationException("Сначала завершите незавершённое восстановление пакетов или DNS на этом ТВ.");
     }
 
-    internal void RequireNoHomeRecord(TvIdentity identity)
+    internal string HomeFolder => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databasePath))!, "home");
+
+    internal string ValidateHomeFolder(string requested)
+    {
+        if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(requested)), HomeFolder,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new ArgumentException("Журнал HOME должен находиться рядом с общим журналом восстановления.", nameof(requested));
+        return HomeFolder;
+    }
+
+    internal string HomeRecordPath(TvIdentity identity)
     {
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"{identity.Serial}\n{identity.UserId}")));
-        var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databasePath))!, "home");
+        return Path.Combine(HomeFolder, hash + ".json");
+    }
+
+    internal void RequireNoHomeRecord(TvIdentity identity)
+    {
         // Do not parse or delete an old/unknown journal to permit another mutation.
         try
         {
-            _ = File.GetAttributes(Path.Combine(folder, hash + ".json"));
+            _ = File.GetAttributes(HomeRecordPath(identity));
             throw new InvalidOperationException("Сначала завершите восстановление HOME на этом ТВ.");
         }
         catch (FileNotFoundException) { }

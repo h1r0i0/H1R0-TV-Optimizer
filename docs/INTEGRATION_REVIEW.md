@@ -37,3 +37,7 @@ Do not change Codex-owned files while implementation is in progress. Recheck eac
 - API 36 Google TV was still being tested at this review point.
 - Our transport-guard changes at c69fd56 passed [55/55 Windows tests](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49402716214). The actual Android standard/lab jobs are separate and still require verification. The physical MDZ-22-AB has not been tested.
 - Our 6873f4a limits decoded launcher wallpapers on low-memory devices. New APK tests queued; no changes to AndroidCapabilities.
+
+## Shared HOME journal guard
+
+Canonical HOME directory is `home` alongside the SQLite recovery journal. HomeSwitcher validates the requested directory and derives record paths using the same RecoveryJournal helper as the package/DNS guards. Integration tests now use the production directory, and the guard test rejects an alternate directory. Existing production record naming is unchanged. No physical-device mutation authorized by this change.

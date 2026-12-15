@@ -71,7 +71,7 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
         Check(await device.InspectAsync(serial, plan.Identity, fixture, token) == plan.Package);
         Check(journal.List().Single().Status == "restored");
         Console.WriteLine("PASS Android TV Emulator: package guard, reversible disable and exact rollback");
-        var home = new HomeSwitcher(client, journal, Path.Combine(folder, "homes"));
+        var home = new HomeSwitcher(client, journal, Path.Combine(folder, "home"));
         await home.InstallAsync(serial, launcherApk, token);
         var nativeHomeBefore = await transport.RunAsync(["-s", serial, "shell", "cmd", "package", "resolve-activity",
             "--brief", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], token);
@@ -79,8 +79,8 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
         var nativeHomeAfter = await transport.RunAsync(["-s", serial, "shell", "cmd", "package", "resolve-activity",
             "--brief", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], token);
         Check(nativeHomeBefore.Success && nativeHomeAfter.Success && nativeHomeBefore.Output == nativeHomeAfter.Output);
-        Check(!Directory.Exists(Path.Combine(folder, "homes")) ||
-            !Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Any());
+        Check(!Directory.Exists(Path.Combine(folder, "home")) ||
+            !Directory.EnumerateFiles(Path.Combine(folder, "home"), "*.json").Any());
         Console.WriteLine("PASS Android TV Emulator: ordinary H1R0 app launch preserves native HOME");
         var trial = await home.PreviewAsync(serial, launcherApk, token);
         await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
@@ -112,8 +112,8 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
             var resolverAfter = await transport.RunAsync(["-s", serial, "shell", "cmd", "package", "resolve-activity",
                 "--brief", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], token);
             Check(resolverAfter.Success && resolverAfter.Output == nativeHomeBefore.Output);
-            Check(!Directory.Exists(Path.Combine(folder, "homes")) ||
-                !Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Any());
+            Check(!Directory.Exists(Path.Combine(folder, "home")) ||
+                !Directory.EnumerateFiles(Path.Combine(folder, "home"), "*.json").Any());
             Check((await transport.RunAsync(["-s", serial, "shell", "input", "keyevent", "KEYCODE_HOME"], token)).Success);
             bool stockVisible = false;
             for (int attempt = 0; attempt < 20; attempt++)
@@ -131,18 +131,18 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
         await home.ActivateAsync(trial, token);
         Check(await StockState() == 3);
         await VerifyLauncherNavigation(transport, serial, trial.Identity.UserId, token);
-        var recoveryPath = Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Single();
+        var recoveryPath = Directory.EnumerateFiles(Path.Combine(folder, "home"), "*.json").Single();
         var recovery = System.Text.Json.JsonSerializer.Deserialize<HomePreview>(await File.ReadAllBytesAsync(recoveryPath, token))!;
         Check(recovery.StockState == initialState && !recovery.Pending &&
             recovery.OriginalRole == stockPackage);
-        var reopened = new HomeSwitcher(client, new RecoveryJournal(Path.Combine(folder, "recovery.db")), Path.Combine(folder, "homes"));
+        var reopened = new HomeSwitcher(client, new RecoveryJournal(Path.Combine(folder, "recovery.db")), Path.Combine(folder, "home"));
         Check(!await reopened.RecoverPendingAsync(serial, token));
         await reopened.RestoreAsync(serial, token);
         Check(await StockState() == initialState);
         // A simulated interrupted commit must recover the same state after service restart.
         var trial2 = await home.PreviewAsync(serial, launcherApk, token);
         await home.ActivateAsync(trial2, token);
-        recoveryPath = Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Single();
+        recoveryPath = Directory.EnumerateFiles(Path.Combine(folder, "home"), "*.json").Single();
         recovery = System.Text.Json.JsonSerializer.Deserialize<HomePreview>(await File.ReadAllBytesAsync(recoveryPath, token))!;
         await File.WriteAllBytesAsync(recoveryPath, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(recovery with { Pending = true }), token);
         Check(await reopened.RecoverPendingAsync(serial, token));
@@ -221,12 +221,12 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
         Console.WriteLine("PASS Android TV Emulator: real reboot, persistent H1R0 HOME and exact rollback");
         var stock = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "activity", "activities"], token);
         Check(stock.Success && HomeSwitcher.ForegroundMatches(stock.Output, trial.Identity.UserId, trial.Original));
-        Check(!Directory.EnumerateFiles(Path.Combine(folder, "homes"), "*.json").Any());
+        Check(!Directory.EnumerateFiles(Path.Combine(folder, "home"), "*.json").Any());
         Console.WriteLine("PASS Android TV Emulator: launcher install, D-pad focus, HOME switch and stock restoration");
     }
     finally
     {
-        var homes = Path.Combine(folder, "homes");
+        var homes = Path.Combine(folder, "home");
         if (Directory.Exists(homes) && Directory.EnumerateFiles(homes, "*.json").Any())
             Console.Error.WriteLine("HOME recovery record remains in the test directory: " + folder);
         else Directory.Delete(folder, recursive: true);

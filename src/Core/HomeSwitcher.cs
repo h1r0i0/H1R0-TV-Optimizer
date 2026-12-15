@@ -396,8 +396,8 @@ public sealed partial class HomeSwitcher(AdbClient adb, RecoveryJournal journal,
 
     private string RecoveryPath(TvIdentity identity)
     {
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{identity.Serial}\n{identity.UserId}")));
-        return Path.Combine(recoveryFolder, hash + ".json");
+        journal.ValidateHomeFolder(recoveryFolder);
+        return journal.HomeRecordPath(identity);
     }
 
     private async Task CheckStock(string id, TvIdentity identity, string component, CancellationToken token)
