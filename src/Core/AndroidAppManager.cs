@@ -80,7 +80,7 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
             RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in args) info.ArgumentList.Add(arg);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось запустить инструмент APK.");
-        var output = ReadToolOutput(process.StandardOutput, limit.Token);
+        var output = BoundedProcessOutput.ReadAsync(process.StandardOutput, 512 * 1024, limit.Token);
         var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
         try
         {
@@ -103,20 +103,6 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
         }
     }
 
-    private static async Task<string?> ReadToolOutput(StreamReader reader, CancellationToken token)
-    {
-        const int maxChars = 512 * 1024;
-        var output = new StringBuilder();
-        var buffer = new char[8192];
-        bool oversized = false;
-        int count;
-        while ((count = await reader.ReadAsync(buffer, token)) > 0)
-        {
-            if (count > maxChars - output.Length) oversized = true;
-            if (!oversized) output.Append(buffer, 0, count);
-        }
-        return oversized ? null : output.ToString();
-    }
 }
 
 public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, AndroidApkTools tools, AndroidAppHistory history)

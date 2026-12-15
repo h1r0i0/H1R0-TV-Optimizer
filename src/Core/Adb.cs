@@ -50,14 +50,18 @@ public sealed class AdbProcess : IAdbTransport
         info.Environment["ADB_MDNS_AUTO_CONNECT"] = "0";
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось запустить ADB.");
-        var stdout = process.StandardOutput.ReadToEndAsync(deadline.Token);
-        var stderr = process.StandardError.ReadToEndAsync(deadline.Token);
+        var stdout = BoundedProcessOutput.ReadAsync(process.StandardOutput, 1024 * 1024, deadline.Token);
+        var stderr = BoundedProcessOutput.ReadAsync(process.StandardError, 128 * 1024, deadline.Token);
         try
         {
             if (input is not null) await process.StandardInput.WriteLineAsync(input.AsMemory(), deadline.Token);
             process.StandardInput.Close();
             await process.WaitForExitAsync(deadline.Token);
-            return new(process.ExitCode, await stdout, await stderr);
+            var output = await stdout;
+            var error = await stderr;
+            return output is null || error is null
+                ? new(-1, "", "Ответ ADB превышает допустимый размер.")
+                : new(process.ExitCode, output, error);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {

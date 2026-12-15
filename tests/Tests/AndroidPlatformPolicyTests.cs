@@ -9,8 +9,18 @@ internal static class AndroidPlatformPolicyTests
     [
         ("Firmware manifest requires pinned trust, exact board and authenticated HTTPS origin", VerifyFirmware),
         ("Network stability keeps missing and denied observations unknown", Network),
-        ("Network diagnostics stops before reading a replaced device", NetworkReplacement)
+        ("Network diagnostics stops before reading a replaced device", NetworkReplacement),
+        ("Process output discards oversized responses instead of trusting a prefix", BoundedOutput)
     ];
+
+    private static async Task BoundedOutput()
+    {
+        using var exact = new StringReader("Success");
+        using var oversized = new StringReader("Success\n" + new string('x', 32768));
+        Check(await BoundedProcessOutput.ReadAsync(exact, 7, default) == "Success");
+        Check(await BoundedProcessOutput.ReadAsync(oversized, 16, default) is null);
+        Check(oversized.Peek() == -1);
+    }
 
     private static Task VerifyFirmware()
     {
