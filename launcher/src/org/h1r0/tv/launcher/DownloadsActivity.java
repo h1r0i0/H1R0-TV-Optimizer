@@ -61,6 +61,7 @@ public final class DownloadsActivity extends Activity {
         actions.addView(button("Установить APK из файлов", this::pickApk), weighted());
         actions.addView(button("Назад", this::finish), weighted());
         body.addView(actions);
+        body.addView(button("Файловый менеджер", () -> startActivity(new Intent(this, FilesActivity.class))));
         link = input("HTTPS-ссылка на сайт или файл", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         filename = input("Имя файла (необязательно), например app.apk", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         body.addView(link);

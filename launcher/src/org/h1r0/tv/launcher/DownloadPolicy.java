@@ -53,6 +53,48 @@ final class DownloadPolicy {
         return canonical;
     }
 
+    static java.io.File sharedWithin(java.io.File root, String relative) throws java.io.IOException {
+        if (relative != null && !relative.isEmpty() && "Android".equalsIgnoreCase(relative.split("/", -1)[0]))
+            throw new IllegalArgumentException("Protected Android directory");
+        return within(root, relative);
+    }
+
+    /** Copy one regular file without replacement. A move deletes the source only
+     * after the destination has been fully written, synced, and published. */
+    static boolean copyFile(java.io.File source, java.io.File target, boolean move) throws java.io.IOException {
+        source = source.getCanonicalFile();
+        target = target.getCanonicalFile();
+        if (source.equals(target) || !source.isFile() || !source.canRead() || target.exists()
+                || target.getParentFile() == null || !target.getParentFile().isDirectory())
+            throw new java.io.IOException("Invalid source or destination");
+        long length = source.length(), modified = source.lastModified();
+        long free = target.getParentFile().getUsableSpace();
+        if (free > 0 && free < length) throw new java.io.IOException("Not enough space");
+        java.nio.file.Path temp = java.nio.file.Files.createTempFile(target.getParentFile().toPath(), ".h1-copy-", ".part");
+        try {
+            long copied = 0;
+            try (java.io.FileInputStream in = new java.io.FileInputStream(source);
+                 java.io.FileOutputStream out = new java.io.FileOutputStream(temp.toFile())) {
+                byte[] buffer = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, n);
+                    copied += n;
+                    if (copied > length) throw new java.io.IOException("Source changed");
+                }
+                out.getFD().sync();
+            }
+            if (copied != length || source.length() != length || source.lastModified() != modified)
+                throw new java.io.IOException("Source changed");
+            java.nio.file.Files.move(temp, target.toPath()); // no REPLACE_EXISTING
+            if (!move) return true;
+            return source.equals(source.getCanonicalFile()) && source.isFile()
+                && source.length() == length && source.lastModified() == modified && source.delete();
+        } finally {
+            java.nio.file.Files.deleteIfExists(temp);
+        }
+    }
+
     static boolean isApk(String name, String mime) {
         return APK.equalsIgnoreCase(mime) ||
             (name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk"));

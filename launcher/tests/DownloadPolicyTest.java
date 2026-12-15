@@ -40,6 +40,20 @@ public final class DownloadPolicyTest {
                 try { DownloadPolicy.within(root,bad); throw new AssertionError("Unsafe path accepted: "+bad); }
                 catch (IllegalArgumentException expected) { }
             }
+            try { DownloadPolicy.sharedWithin(root,"Android/data/test"); throw new AssertionError("Private folder accepted"); }
+            catch (IllegalArgumentException expected) { }
+            java.io.File a = new java.io.File(root,"a.txt"), b = new java.io.File(root,"b.txt"),
+                c = new java.io.File(root,"c.txt");
+            try {
+                java.nio.file.Files.write(a.toPath(), new byte[]{1,2,3,4});
+                check(DownloadPolicy.copyFile(a,b,false));
+                check(a.exists() && java.util.Arrays.equals(java.nio.file.Files.readAllBytes(b.toPath()),new byte[]{1,2,3,4}));
+                try { DownloadPolicy.copyFile(a,b,true); throw new AssertionError("Overwrite accepted"); }
+                catch (java.io.IOException expected) { }
+                check(a.exists());
+                check(DownloadPolicy.copyFile(a,c,true));
+                check(!a.exists() && c.length()==4);
+            } finally { a.delete(); b.delete(); c.delete(); }
         } finally { root.delete(); }
         System.out.println("PASS launcher download link, filename, progress and local path policy");
     }

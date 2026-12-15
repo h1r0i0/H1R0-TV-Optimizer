@@ -160,9 +160,11 @@ if (root/"java/org/h1r0/tv/launcher/DownloadsActivity.java").exists():
         '''    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />''')
     replace(p,'    </application>',
         '''        <provider android:name="org.h1r0.tv.launcher.DownloadsActivity$LocalApkProvider" android:authorities="${applicationId}.localapk" android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name="org.h1r0.tv.launcher.FilesActivity" android:exported="false" />
         <activity android:name="org.h1r0.tv.launcher.DownloadsActivity" android:exported="false" />
     </application>''')
 replace(p,'android:label="@string/dream_name"', 'android:label="H1R0 TV — Галерея"')
