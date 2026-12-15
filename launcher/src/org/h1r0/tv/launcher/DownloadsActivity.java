@@ -45,41 +45,59 @@ public final class DownloadsActivity extends Activity {
         super.onCreate(state);
         light = getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("light", false);
         manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            light ? new int[] {0xfff0edf5, 0xffd9dce6, 0xffc7c9d6} :
-                new int[] {0xff272438, 0xff191b25, 0xff101016}));
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(32), dp(20), dp(32), dp(24));
-        scroll.addView(body);
-        body.addView(text("Приложения и загрузки", 28, true));
-        body.addView(text("Устанавливайте приложения прямо на ТВ. Используйте доверенные источники.", 16, false));
+        body.setPadding(dp(40), dp(24), dp(40), dp(24));
+        body.setBackground(light ? new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xfff0edf5, 0xffd9dce6, 0xffc7c9d6}) : H1Glass.stage());
+        body.addView(text("Загрузки", 30, true));
+        LinearLayout columns = new LinearLayout(this);
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 720;
+        if (!wide) columns.setOrientation(LinearLayout.VERTICAL);
+        body.addView(columns, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout form = pane(columns, wide, false);
+        LinearLayout activity = wide ? pane(columns, true, true) : form;
+        form.addView(text("Новая загрузка", 21, true));
         LinearLayout actions = new LinearLayout(this);
         actions.addView(button("Google Play", this::store), weighted());
-        actions.addView(button("Установить APK из файлов", this::pickApk), weighted());
-        actions.addView(button("Назад", this::finish), weighted());
-        body.addView(actions);
-        body.addView(button("Файловый менеджер", () -> startActivity(new Intent(this, FilesActivity.class))));
+        actions.addView(button("Выбрать APK", this::pickApk), weighted());
+        form.addView(actions);
         link = input("HTTPS-ссылка на сайт или файл", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         filename = input("Имя файла (необязательно), например app.apk", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        body.addView(link);
-        body.addView(filename);
+        form.addView(link);
+        form.addView(filename);
         LinearLayout links = new LinearLayout(this);
         links.addView(button("Открыть сайт", this::browse), weighted());
         links.addView(button("Скачать файл", this::enqueue), weighted());
-        body.addView(links);
-        body.addView(text("Для прямой ссылки без расширения укажите имя файла. APKS/XAPK пока не устанавливаются.", 15, false));
-        body.addView(text("Загрузки", 22, true));
-        body.addView(button("Обновить список", this::refresh));
+        form.addView(links);
+        form.addView(text("Для ссылки без расширения укажите имя файла. Установка поддерживает обычные APK.", 14, false));
+        form.addView(button("Файловый менеджер", () -> startActivity(new Intent(this, FilesActivity.class))));
+        activity.addView(text("История загрузок", 21, true));
+        activity.addView(button("Обновить список", this::refresh));
         status = text("", 15, false);
-        body.addView(status);
+        activity.addView(status);
         history = new LinearLayout(this);
         history.setOrientation(LinearLayout.VERTICAL);
-        body.addView(history);
-        setContentView(scroll);
+        activity.addView(history);
+        setContentView(body);
         actions.getChildAt(0).requestFocus();
+    }
+
+    private LinearLayout pane(LinearLayout columns, boolean wide, boolean second) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(10), dp(16), dp(14));
+        if (!light) content.setBackground(H1Glass.surface(0x9628203a, 0x457f71a7, dp(20), dp(1), false));
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams placement = wide
+            ? new LinearLayout.LayoutParams(0, -1, 1)
+            : new LinearLayout.LayoutParams(-1, -1);
+        if (second) placement.setMarginStart(dp(14));
+        columns.addView(scroll, placement);
+        return content;
     }
 
     @Override protected void onResume() {
