@@ -54,6 +54,8 @@ public final class HomeActivity extends Activity {
     private boolean suppressArtwork;
     private TextView shelfTitle;
     private TextView shelfDetail;
+    private ImageView shelfArtwork;
+    private boolean light;
     private final List<ArtworkView> visibleArtwork = new ArrayList<>();
 
     private static final class ArtworkView {
@@ -98,6 +100,10 @@ public final class HomeActivity extends Activity {
     }
 
     private void dropArtwork() {
+        if (shelfArtwork != null) {
+            shelfArtwork.setImageDrawable(null);
+            shelfArtwork.setVisibility(View.GONE);
+        }
         for (ArtworkView view : visibleArtwork) {
             view.image.setImageDrawable(null);
             view.image.setVisibility(View.GONE);
@@ -120,6 +126,7 @@ public final class HomeActivity extends Activity {
         dropArtwork();
         shelfTitle = null;
         shelfDetail = null;
+        shelfArtwork = null;
         if (renderedRoot != null) {
             renderedRoot.removeAllViews();
             renderedRoot = null;
@@ -129,11 +136,13 @@ public final class HomeActivity extends Activity {
     private void render() {
         releaseContent();
         boolean blue = preferences.getBoolean("blue", false);
+        light = preferences.getBoolean("light", false);
         accent = Color.parseColor(blue ? "#8BD9FF" : "#B98DFF");
         panel = Color.parseColor(blue ? "#182639" : "#261E35");
         FrameLayout root = new FrameLayout(this);
         renderedRoot = root;
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            light ? new int[] {0xfff0edf5, 0xffd9dce6, 0xffc7c9d6} :
             blue ? new int[] {0xff22364a, 0xff19242f, 0xff101016} :
                 new int[] {0xff272438, 0xff191b25, 0xff101016}));
         File art = new File(getFilesDir(), "wallpaper.jpg");
@@ -146,7 +155,7 @@ public final class HomeActivity extends Activity {
                 wallpaperImage = image;
                 image.setImageBitmap(wallpaper);
                 image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                image.setAlpha(.32f);
+                image.setAlpha(light ? .15f : .32f);
                 root.addView(image, new FrameLayout.LayoutParams(-1, -1));
             }
         }
@@ -168,7 +177,7 @@ public final class HomeActivity extends Activity {
         clock.setFormat24Hour("HH:mm");
         clock.setFormat12Hour("h:mm a");
         clock.setTextSize(20);
-        clock.setTextColor(0xffe6e3ec);
+        clock.setTextColor(light ? 0xff34313f : 0xffe6e3ec);
         title.addView(clock);
         content.addView(title);
 
@@ -187,19 +196,31 @@ public final class HomeActivity extends Activity {
         content.addView(toolbar);
         // A lightweight top shelf follows the selected app; no adverts, video or network calls.
         LinearLayout shelf = new LinearLayout(this);
-        shelf.setOrientation(LinearLayout.VERTICAL);
+        shelf.setOrientation(LinearLayout.HORIZONTAL);
         shelf.setGravity(Gravity.CENTER_VERTICAL);
-        shelf.setPadding(dp(12), dp(10), dp(12), dp(10));
+        shelf.setPadding(dp(16), dp(8), dp(16), dp(8));
+        LinearLayout description = new LinearLayout(this);
+        description.setOrientation(LinearLayout.VERTICAL);
+        description.setGravity(Gravity.CENTER_VERTICAL);
+        shelf.addView(description, new LinearLayout.LayoutParams(0, -1, 1));
+        shelfArtwork = new ImageView(this);
+        shelfArtwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        shelfArtwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        shelfArtwork.setVisibility(View.GONE);
+        int heightDp = getResources().getConfiguration().screenHeightDp;
+        int shelfHeight = Math.max(66, Math.min(156, heightDp / 4));
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(dp(shelfHeight * 16 / 9), -1);
+        previewParams.leftMargin = dp(20);
+        shelf.addView(shelfArtwork, previewParams);
         shelfTitle = text("Ваши приложения", 32);
         shelfTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         shelfTitle.setSingleLine(true);
         shelfTitle.setEllipsize(TextUtils.TruncateAt.END);
         shelfDetail = text("Выберите приложение пультом", 16);
-        shelfDetail.setTextColor(0xffc7c5d0);
-        shelf.addView(shelfTitle);
-        shelf.addView(shelfDetail);
-        int heightDp = getResources().getConfiguration().screenHeightDp;
-        content.addView(shelf, new LinearLayout.LayoutParams(-1, dp(Math.max(66, Math.min(132, heightDp / 5)))));
+        shelfDetail.setTextColor(light ? 0xff555362 : 0xffc7c5d0);
+        description.addView(shelfTitle);
+        description.addView(shelfDetail);
+        content.addView(shelf, new LinearLayout.LayoutParams(-1, dp(shelfHeight)));
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
@@ -234,12 +255,12 @@ public final class HomeActivity extends Activity {
                 row = new LinearLayout(this);
                 row.setClipChildren(false);
                 row.setClipToPadding(false);
-                if (i == first) {
+                if (i == first && page == 0 && !showHidden) {
                     // The first row is a dock-like shelf, not an extra app list.
                     GradientDrawable dock = new GradientDrawable();
                     dock.setCornerRadius(dp(22));
-                    dock.setColor(0x24ffffff);
-                    dock.setStroke(dp(1), 0x30ffffff);
+                    dock.setColor(light ? 0x28ffffff : 0x24ffffff);
+                    dock.setStroke(dp(1), light ? 0x50ffffff : 0x30ffffff);
                     row.setBackground(dock);
                 }
                 rows.addView(row);
@@ -286,7 +307,7 @@ public final class HomeActivity extends Activity {
 
         TextView hint = text(showHidden ? "OK — показать приложение" :
             "Удерживайте OK для меню приложения", 13);
-        hint.setTextColor(Color.parseColor("#C4B8D3"));
+        hint.setTextColor(light ? 0xff555362 : 0xffc4b8d3);
         content.addView(hint);
         setContentView(root);
         View firstFocus = initial == null ? settings : initial;
@@ -303,7 +324,7 @@ public final class HomeActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(18), dp(14), dp(18), dp(14));
         GradientDrawable panel = new GradientDrawable();
-        panel.setColor(0xff242231);
+        panel.setColor(light ? 0xffeeedf4 : 0xff242231);
         panel.setCornerRadius(dp(24));
         panel.setStroke(dp(1), 0x40ffffff);
         body.setBackground(panel);
@@ -314,6 +335,10 @@ public final class HomeActivity extends Activity {
         boolean wallpaper = preferences.getBoolean("wallpaperEnabled", false) && !suppressWallpaper &&
             new File(getFilesDir(), "wallpaper.jpg").isFile();
         boolean artwork = artworkEnabled();
+        controlAction(body, dialog, "Тема · " + (light ? "Светлая" : "Тёмная"), () -> {
+            preferences.edit().putBoolean("light", !light).apply();
+            render();
+        });
         controlAction(body, dialog, "Оформление", this::appearance);
         controlAction(body, dialog, "Экономный режим · " + (!artwork && !wallpaper ? "Включён" : "Выключен"), () -> {
             preferences.edit().putBoolean("artworkEnabled", false).putBoolean("wallpaperEnabled", false).apply();
@@ -364,7 +389,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void launcherMenu() {
-        new AlertDialog.Builder(this).setTitle("H1R0").setItems(
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle("H1R0").setItems(
             new String[] {"Оформление", "Сортировка", showHidden ? "Все приложения" : "Скрытые приложения"},
             (dialog, index) -> {
                 if (index == 0) appearance();
@@ -417,9 +442,11 @@ public final class HomeActivity extends Activity {
         tile.setOnClickListener(v -> execute.run());
         tile.setOnLongClickListener(v -> { edit(entry.info); return true; });
         Bitmap banner = artwork && entry.tv ? tileArtwork(entry, true) : null;
+        ImageView previewView = null;
         if (banner != null) {
             ImageView image = new ImageView(this);
             image.setImageBitmap(banner);
+            previewView = image;
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             tile.addView(image, new FrameLayout.LayoutParams(-1, -1));
@@ -442,6 +469,7 @@ public final class HomeActivity extends Activity {
             if (icon != null) {
                 image = new ImageView(this);
                 image.setImageBitmap(icon);
+                previewView = image;
                 image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 int edge = Math.min(50, height / 2);
                 inner.addView(image, new LinearLayout.LayoutParams(dp(edge), dp(edge)));
@@ -455,11 +483,18 @@ public final class HomeActivity extends Activity {
             if (image != null) visibleArtwork.add(new ArtworkView(image, label));
             tile.addView(inner, new FrameLayout.LayoutParams(-1, -1));
         }
+        final ImageView selectedPreview = previewView;
         tile.setOnFocusChangeListener((v, focused) -> {
             paintTile(tile, focused, artwork && !suppressArtwork);
             if (focused && shelfTitle != null && shelfDetail != null) {
                 selectedApp = entry.key;
                 shelfTitle.setText(entry.label);
+                if (shelfArtwork != null) {
+                    Drawable art = selectedPreview == null ? null : selectedPreview.getDrawable();
+                    boolean show = art instanceof android.graphics.drawable.BitmapDrawable && !suppressArtwork;
+                    shelfArtwork.setImageBitmap(show ? ((android.graphics.drawable.BitmapDrawable) art).getBitmap() : null);
+                    shelfArtwork.setVisibility(show ? View.VISIBLE : View.GONE);
+                }
                 shelfDetail.setText((entry.starred ? "Избранное · " : "") +
                     (entry.tv ? "Приложение для ТВ" : "Мобильное приложение") + " · OK — открыть");
             }
@@ -470,14 +505,15 @@ public final class HomeActivity extends Activity {
 
     private void paintTile(FrameLayout tile, boolean focused, boolean animate) {
         GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            focused ? new int[] {0xff575364, 0xff37303f} : new int[] {0xff373644, 0xff252630});
+            light ? (focused ? new int[] {0xfffdfcff, 0xffd9d7e4} : new int[] {0xffe7e5ef, 0xffd1d1dc}) :
+                (focused ? new int[] {0xff575364, 0xff37303f} : new int[] {0xff373644, 0xff252630}));
         surface.setCornerRadius(dp(16));
         tile.setBackground(surface);
         // Foreground stroke remains visible above opaque app banners.
         GradientDrawable outline = new GradientDrawable();
         outline.setColor(Color.TRANSPARENT);
         outline.setCornerRadius(dp(16));
-        outline.setStroke(dp(focused ? 3 : 1), focused ? 0xffece8f5 : 0x33ffffff);
+        outline.setStroke(dp(focused ? 3 : 1), focused ? (light ? 0xff5d5478 : 0xffece8f5) : (light ? 0x33716d80 : 0x33ffffff));
         tile.setForeground(outline);
         tile.setTranslationZ(focused ? dp(8) : 0);
         tile.animate().cancel();
@@ -540,7 +576,7 @@ public final class HomeActivity extends Activity {
     private void edit(ResolveInfo app) {
         String key = key(app);
         boolean starred = preferences.getBoolean("star:" + key, false);
-        new AlertDialog.Builder(this).setTitle(app.loadLabel(getPackageManager())).setItems(new String[] {
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle(app.loadLabel(getPackageManager())).setItems(new String[] {
             starred ? "Убрать из избранного" : "В избранное", showHidden ? "Показать" : "Скрыть"
         }, (dialog, index) -> {
             if (index == 0) preferences.edit().putBoolean("star:" + key, !starred).apply();
@@ -550,7 +586,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void sort() {
-        new AlertDialog.Builder(this).setTitle("Сортировка").setItems(
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle("Сортировка").setItems(
             new String[] { "По названию", "Последние запуски" }, (dialog, index) -> {
                 preferences.edit().putBoolean("recents", index == 1).apply();
                 render();
@@ -558,10 +594,11 @@ public final class HomeActivity extends Activity {
     }
 
     private void appearance() {
-        new AlertDialog.Builder(this).setTitle("Оформление").setItems(
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle("Оформление").setItems(
             new String[] { "Фиолетовая тема", "Синяя тема", "Выбрать обои", "Убрать обои",
-                "Экономный режим (без обоев и иконок)", "Включить обои (расход ОЗУ выше)", "Включить иконки приложений" }, (dialog, index) -> {
-                if (index < 2) preferences.edit().putBoolean("blue", index == 1).apply();
+                "Экономный режим (без обоев и иконок)", "Включить обои (расход ОЗУ выше)", "Включить иконки приложений", "Светлая тема" }, (dialog, index) -> {
+                if (index < 2) preferences.edit().putBoolean("blue", index == 1).putBoolean("light", false).apply();
+                else if (index == 7) preferences.edit().putBoolean("light", true).apply();
                 else if (index == 2) {
                     try {
                         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -660,7 +697,7 @@ public final class HomeActivity extends Activity {
         button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextColor(Color.WHITE);
+        button.setTextColor(light ? 0xff25232e : Color.WHITE);
         button.setPadding(dp(8), dp(8), dp(8), dp(8));
         button.setOnClickListener(v -> execute.run());
         button.setOnFocusChangeListener((v, focused) -> paint(button, focused));
@@ -671,8 +708,8 @@ public final class HomeActivity extends Activity {
     private void paint(Button button, boolean focused) {
         GradientDrawable surface = new GradientDrawable();
         surface.setCornerRadius(dp(18));
-        surface.setColor(focused ? 0xff555162 : 0x28ffffff);
-        surface.setStroke(dp(1), focused ? 0xffe8e4f2 : 0x30ffffff);
+        surface.setColor(light ? (focused ? 0xffc9c4da : 0x68ffffff) : (focused ? 0xff555162 : 0x28ffffff));
+        surface.setStroke(dp(1), focused ? (light ? 0xff635a7b : 0xffe8e4f2) : (light ? 0x33716d80 : 0x30ffffff));
         button.setBackground(surface);
     }
 
@@ -688,7 +725,7 @@ public final class HomeActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
-        view.setTextColor(Color.parseColor("#F1EBFF"));
+        view.setTextColor(light ? 0xff25232e : 0xfff1ebff);
         return view;
     }
     private LinearLayout.LayoutParams weighted() {
