@@ -6,7 +6,8 @@ internal static class AndroidAppManagerTests
     [
         ("APK native ABI, SDK, package and signing checks", Validate),
         ("APKS extracts under generated names and rejects duplicate entries", Stage),
-        ("Happ source and Android install errors are narrow", Sources)
+        ("Happ source and Android install errors are narrow", Sources),
+        ("APK updates protect system and multi-user package code", Installed)
     ];
 
     private static Task Validate()
@@ -25,6 +26,21 @@ internal static class AndroidAppManagerTests
         Reject(() => AndroidAppManager.ValidateSet([apk, apk with { Split = "cfg", Signers = ["other"] }], 31, ["arm64-v8a"]));
         Reject(() => AndroidAppManager.ValidateSet([apk, apk with { Split = "cfg", Version = 1200 }], 31, ["arm64-v8a"]));
         Check(AndroidAppManager.ValidateSet([apk, apk with { Split = "cfg" }], 31, ["arm64-v8a"]).Base == apk);
+        return Task.CompletedTask;
+    }
+
+    private static Task Installed()
+    {
+        const string package = "org.h1r0.test";
+        const string installed = "versionCode=5 minSdk=28\nflags=[ HAS_CODE ]\nUser 0: installed=true";
+        Check(AndroidAppManager.ParseInstalledVersion(installed, 0, package) == 5);
+        Check(AndroidAppManager.ParseInstalledVersion("Unable to find package: " + package, 0, package) is null);
+        foreach (var dump in new[] { installed + "\nUser 10: installed=true", installed.Replace("HAS_CODE", "SYSTEM") })
+        {
+            try { AndroidAppManager.ParseInstalledVersion(dump, 0, package); }
+            catch (InvalidOperationException) { continue; }
+            throw new Exception("Unsafe update was accepted");
+        }
         return Task.CompletedTask;
     }
 

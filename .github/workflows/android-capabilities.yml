@@ -10,6 +10,10 @@ on:
         description: Run signed APK install and update on Android TV API 36
         type: boolean
         default: false
+      expanded:
+        description: Run additional Android TV images between the baseline versions
+        type: boolean
+        default: false
   push:
     paths:
       - '.github/workflows/android-capabilities.yml'
@@ -27,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(inputs.apps && '["android-36;android-tv;x86_64"]' || inputs.legacy && '["android-21;android-tv;x86","android-25;android-tv;x86"]' || '["android-26;android-tv;x86","android-28;android-tv;x86","android-31;android-tv;x86","android-36;google-tv;x86_64"]') }}
+        image: ${{ fromJSON(inputs.apps && '["android-36;android-tv;x86_64"]' || inputs.legacy && '["android-21;android-tv;x86","android-25;android-tv;x86"]' || inputs.expanded && '["android-23;android-tv;x86","android-29;android-tv;x86","android-30;google-tv;x86","android-33;android-tv;x86","android-34;google-tv;x86"]' || '["android-26;android-tv;x86","android-28;android-tv;x86","android-31;android-tv;x86","android-36;google-tv;x86_64"]') }}
     env:
       H1R0_TV_IMAGE: ${{ matrix.image }}
       H1R0_CAPABILITY_PROBE: '1'

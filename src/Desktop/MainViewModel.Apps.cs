@@ -43,7 +43,7 @@ public sealed partial class MainViewModel
         var target = SelectedDevice!;
         if (appPlan is not { } plan || apkTools is null) return;
         if (MessageBox.Show($"Установить {plan.Package} версии {plan.Version} на {target.Label}?",
-            "Подтверждение установки APK", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            "Подтверждение установки APK", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         appPlan = null;
         await new AndroidAppManager(adb!, journal, apkTools).InstallAsync(target, plan, token);
         AppManagerReport = $"Android подтвердил установку {plan.Package} версии {plan.Version}.";

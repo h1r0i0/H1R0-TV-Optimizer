@@ -34,6 +34,9 @@ if (args is ["--android-capabilities", var capabilityAdb, var capabilitySerial, 
     var selected = (await client.DevicesAsync(deadline.Token)).Single(x => x.Id == capabilitySerial && x.Ready);
     var snapshot = await new AndroidCapabilities(client).CollectAsync(selected, deadline.Token);
     Console.WriteLine($"Android {snapshot.AndroidVersion}, SDK {snapshot.Sdk}, {snapshot.ProductDevice}, HOME: {snapshot.HomeResolver}");
+    Console.WriteLine($"Board: {snapshot.Board ?? "unknown"}; supported ABI: {string.Join(", ", snapshot.SupportedAbis)}");
+    if (Environment.GetEnvironmentVariable("H1R0_TV_IMAGE")?.Split(';').LastOrDefault() is { } imageAbi)
+        Check(snapshot.SupportedAbis.Contains(imageAbi, StringComparer.Ordinal));
     foreach (var capability in snapshot.Capabilities)
         Console.WriteLine($"{capability.Name}: {capability.Evidence}");
     foreach (var route in snapshot.Routes)

@@ -100,6 +100,14 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
         if (await new AndroidPackageDevice(pinned).IdentifyAsync(selected.Id, token) != confirmed.Target ||
             await InstalledVersion(pinned, selected.Id, confirmed.Target.UserId, confirmed.Package, token) != confirmed.Version)
             throw new InvalidOperationException("Android принял установку, но результат не подтверждён. Обновите список приложений.");
+        if (confirmed.PartCount > 1)
+        {
+            var installedPaths = await Read(pinned, selected.Id, token, "pm", "path", "--user",
+                confirmed.Target.UserId.ToString(CultureInfo.InvariantCulture), confirmed.Package);
+            if (AdbClient.Lines(installedPaths).Where(x => x.StartsWith("package:", StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal).Count() != confirmed.PartCount)
+                throw new InvalidOperationException("Android не подтвердил наличие всех установленных частей.");
+        }
     }
 
     private static void CheckSelection(Device device, string transportId)
@@ -124,9 +132,11 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
         var manifests = new List<ApkManifest>();
         foreach (var path in staged.Paths) manifests.Add(await tools.InspectAsync(path, sdk, token));
         var (apk, abi) = ValidateSet(manifests, sdk, AndroidCapabilities.ParseAbis(abiList).ToArray());
+        if (apk.Package == "org.h1r0.tv.launcher")
+            throw new InvalidOperationException("Для H1R0 Launcher используйте его отдельный менеджер.");
         var installed = await InstalledVersion(pinned, id, identity.UserId, apk.Package, token);
         if (installed > apk.Version) throw new InvalidOperationException("На ТВ уже есть более новая версия.");
-        var storage = await Read(pinned, id, token, "df", "-k", "/data");
+        var storage = (await pinned.ReadAsync(id, token, "df", "-k", "/data")) is { Success: true } df ? df.Output : "";
         var free = AndroidCapabilities.HasKiBStorage(storage) ? PerformanceSampler.ParseStorage(storage) :
             AndroidCapabilities.ParseAvailableStorage(await Read(pinned, id, token, "stat", "-f", "-c", "%a:%S", "/data"));
         if (free is null || free * 1048576 < staged.Bytes * 2 + 64 * 1048576)
@@ -153,14 +163,21 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
     private static async Task<long?> InstalledVersion(AdbClient device, string id, int user, string package, CancellationToken token)
     {
         var dump = await Read(device, id, token, "dumpsys", "package", package);
+        return ParseInstalledVersion(dump, user, package);
+    }
+
+    internal static long? ParseInstalledVersion(string dump, int user, string package)
+    {
         var rows = AdbClient.Lines(dump);
         if (rows.Contains("Unable to find package: " + package)) return null;
         var versions = Regex.Matches(dump, @"(?m)^\s*versionCode=(\d+)\b");
         var flags = rows.Where(x => x.StartsWith("flags=[")).ToArray();
+        var owners = rows.Where(x => Regex.IsMatch(x, @"\AUser \d+:.*\binstalled=true\b")).ToArray();
         if (versions.Count != 1 || !long.TryParse(versions[0].Groups[1].Value, CultureInfo.InvariantCulture, out var code) ||
-            flags.Length != 1 || !rows.Any(x => x.StartsWith($"User {user}:", StringComparison.Ordinal) &&
-                Regex.IsMatch(x, @"\binstalled=true\b")))
+            flags.Length != 1 || !owners.Any(x => x.StartsWith($"User {user}:", StringComparison.Ordinal)))
             throw new InvalidOperationException("Исходное состояние пакета для текущего пользователя не подтверждено.");
+        if (owners.Length != 1)
+            throw new InvalidOperationException("Пакет используется несколькими профилями. Обновление общего APK через менеджер заблокировано.");
         if (Regex.IsMatch(flags[0], @"\b(?:SYSTEM|UPDATED_SYSTEM_APP)\b"))
             throw new InvalidOperationException("Обновление системных пакетов через менеджер заблокировано.");
         return code;
