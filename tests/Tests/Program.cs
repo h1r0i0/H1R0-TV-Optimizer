@@ -308,8 +308,9 @@ var cases = new (string Name, Func<Task> Run)[]
     ("Network snapshot uses only the selected TV and ignores other networks for validation", async () =>
     {
         var fake = new FakeAdb();
-        void Shell(string[] args, string answer, int code = 0) => fake.Add(["-s", "tv", "shell", .. args], answer, code);
-        fake.Add(["-s", "tv", "get-state"], "device");
+        void Shell(string[] args, string answer, int code = 0) => fake.Add(["-t", "8", "shell", .. args], answer, code);
+        fake.Add(["devices", "-l"], "other device transport_id:6\ntv device transport_id:8");
+        fake.Add(["-t", "8", "get-state"], "device");
         Shell(["ip", "-brief", "address"], "eth0 UP 192.0.2.3/24");
         Shell(["ip", "-4", "route", "show", "table", "all"], "default via 192.0.2.1 dev eth0");
         Shell(["ip", "-6", "route", "show", "table", "all"], "Operation not permitted", 1);
@@ -318,7 +319,8 @@ var cases = new (string Name, Func<Task> Run)[]
             "NetworkAgentInfo{network{10} [ Capabilities: INTERNET ]}");
         Shell(["settings", "get", "global", "private_dns_mode"], "hostname");
         Shell(["settings", "get", "global", "private_dns_specifier"], "dns.example.test");
-        fake.Add(["-s", "tv", "get-state"], "device");
+        fake.Add(["devices", "-l"], "tv device transport_id:8");
+        fake.Add(["-t", "8", "get-state"], "device");
         var result = await new NetworkDiagnostics(new(fake)).CollectAsync(new("tv", "device", null), default);
         Check(result.Single(x => x.Name == "Маршруты IPv6 по умолчанию").Value is null);
         Check(result.Single(x => x.Name == "Имя провайдера частного DNS").Value == "dns.example.test");

@@ -6,10 +6,7 @@ public sealed partial class NetworkDiagnostics(AdbClient adb)
 {
     public async Task<NetworkStability> MeasureStabilityAsync(Device target, CancellationToken token)
     {
-        await RequireReadyAsync(target, token);
-        var (pinned, id) = await adb.PinAsync(target.Id, token);
-        if (target.TransportId is not null && target.TransportId != id)
-            throw new InvalidOperationException("ТВ переподключён. Повторите выбор.");
+        var (pinned, id) = await PinSelectedAsync(target, token);
         var probe = new NetworkDiagnostics(pinned);
         var observations = new List<(bool? Validated, bool? Vpn)>();
         for (int i = 0; i < 5; i++)
@@ -17,8 +14,7 @@ public sealed partial class NetworkDiagnostics(AdbClient adb)
             if (i > 0) await Task.Delay(TimeSpan.FromSeconds(2), token);
             observations.Add(ParseSample(await probe.ReadAsync(target.Id, token, "dumpsys", "connectivity")));
         }
-        var (_, finalId) = await adb.PinAsync(target.Id, token);
-        if (id != finalId) throw new InvalidOperationException("Подключение изменилось во время сетевых замеров.");
+        await VerifyTransportAsync(target, id, token);
         return new(observations.Count(x => x.Validated == true), observations.Count(x => x.Validated == false),
             observations.Count(x => x.Validated is null), observations.Count(x => x.Vpn == true),
             observations.Count(x => x.Vpn is null));
@@ -28,24 +24,25 @@ public sealed partial class NetworkDiagnostics(AdbClient adb)
     {
         var (agent, hasDefault) = FindDefaultNetwork(output);
         if (hasDefault == false) return (false, null);
-        var transports = Regex.Match(agent ?? "", @"\bTransports:\s*([A-Z_]+(?:\|[A-Z_]+)*)(?=\s|\])");
+        var transports = Regex.Match(agent ?? "", @"\bTransports:[ \t]*([A-Z0-9_]+(?:[ \t]*\|[ \t]*[A-Z0-9_]+)*)(?=\s|\])");
         return (IsValidated(agent), transports.Success
-            ? transports.Groups[1].Value.Split('|').Contains("VPN", StringComparer.Ordinal) : null);
+            ? transports.Groups[1].Value.Split('|', StringSplitOptions.TrimEntries).Contains("VPN", StringComparer.Ordinal) : null);
     }
 
     public async Task<IReadOnlyList<DiagnosticSection>> CollectAsync(Device target, CancellationToken token)
     {
-        await RequireReadyAsync(target, token);
-        var addresses = await ReadAsync(target.Id, token, "ip", "-brief", "address") ??
-            await ReadAsync(target.Id, token, "ip", "address");
-        var ipv4 = await ReadAsync(target.Id, token, "ip", "-4", "route", "show", "table", "all");
-        var ipv6 = await ReadAsync(target.Id, token, "ip", "-6", "route", "show", "table", "all");
-        var connectivity = await ReadAsync(target.Id, token, "dumpsys", "connectivity");
-        var mode = await ReadAsync(target.Id, token, "settings", "get", "global", "private_dns_mode");
+        var (pinned, id) = await PinSelectedAsync(target, token);
+        var probe = new NetworkDiagnostics(pinned);
+        Task<string?> Read(params string[] args) => probe.ReadAsync(target.Id, token, args);
+        var addresses = await Read("ip", "-brief", "address") ?? await Read("ip", "address");
+        var ipv4 = await Read("ip", "-4", "route", "show", "table", "all");
+        var ipv6 = await Read("ip", "-6", "route", "show", "table", "all");
+        var connectivity = await Read("dumpsys", "connectivity");
+        var mode = await Read("settings", "get", "global", "private_dns_mode");
         var provider = mode == "hostname"
-            ? await ReadAsync(target.Id, token, "settings", "get", "global", "private_dns_specifier")
+            ? await Read("settings", "get", "global", "private_dns_specifier")
             : null;
-        await RequireReadyAsync(target, token);
+        await VerifyTransportAsync(target, id, token);
 
         return [
             new("Сетевые интерфейсы ТВ", addresses),
@@ -64,10 +61,20 @@ public sealed partial class NetworkDiagnostics(AdbClient adb)
         ];
     }
 
-    private async Task RequireReadyAsync(Device target, CancellationToken token)
+    private async Task<(AdbClient Client, string TransportId)> PinSelectedAsync(Device target, CancellationToken token)
     {
-        if (!target.Ready || !await adb.IsReadyAsync(target.Id, token))
+        if (!target.Ready)
             throw new InvalidOperationException("ADB недоступен. Проверьте подключение выбранного ТВ.");
+        var scope = await adb.PinAsync(target.Id, token);
+        if (target.TransportId is not null && target.TransportId != scope.TransportId)
+            throw new InvalidOperationException("ТВ переподключён. Повторите выбор.");
+        return scope;
+    }
+
+    private async Task VerifyTransportAsync(Device target, string originalId, CancellationToken token)
+    {
+        var (_, finalId) = await adb.PinAsync(target.Id, token);
+        if (originalId != finalId) throw new InvalidOperationException("Подключение изменилось во время сетевых замеров.");
     }
 
     private async Task<string?> ReadAsync(string id, CancellationToken token, params string[] args)
@@ -75,7 +82,8 @@ public sealed partial class NetworkDiagnostics(AdbClient adb)
         try
         {
             var response = await adb.ReadAsync(id, token, args);
-            return response.Success && !AdbClient.Lines(response.Output).Any(line => line.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
+            return response.Success && response.Output.Length <= 512 * 1024 &&
+                !AdbClient.Lines(response.Output).Any(line => line.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
                 line.Contains("Permission Denial", StringComparison.OrdinalIgnoreCase) || line.Contains("SecurityException", StringComparison.Ordinal))
                 ? response.Output.Trim() : null;
         }

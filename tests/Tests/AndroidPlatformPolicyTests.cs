@@ -8,7 +8,8 @@ internal static class AndroidPlatformPolicyTests
     internal static (string Name, Func<Task> Run)[] Cases =>
     [
         ("Firmware manifest requires pinned trust, exact board and authenticated HTTPS origin", VerifyFirmware),
-        ("Network stability keeps missing and denied observations unknown", Network)
+        ("Network stability keeps missing and denied observations unknown", Network),
+        ("Network diagnostics stops before reading a replaced device", NetworkReplacement)
     ];
 
     private static Task VerifyFirmware()
@@ -45,7 +46,22 @@ internal static class AndroidPlatformPolicyTests
             "NetworkAgentInfo{network{10} [ Transports: VPN Capabilities: INTERNET&VALIDATED ]}") == (true, true));
         Check(NetworkDiagnostics.ParseSample("Active default network: 10\n" +
             "NetworkAgentInfo{network{10} [ Transports: WIFI Capabilities: INTERNET ]}") == (false, false));
+        Check(NetworkDiagnostics.ParseSample("Active default network: 10\n" +
+            "NetworkAgentInfo{network{10} [ Transports: WIFI | VPN Capabilities: INTERNET&VALIDATED ]}") == (true, true));
         return Task.CompletedTask;
+    }
+
+    private static async Task NetworkReplacement()
+    {
+        var fake = new FakeAdb();
+        fake.Add(["devices", "-l"], "tv device transport_id:9");
+        fake.Add(["-t", "9", "get-state"], "device");
+        try
+        {
+            await new NetworkDiagnostics(new(fake)).CollectAsync(new Device("tv", "device", null) { TransportId = "8" }, default);
+        }
+        catch (InvalidOperationException) { fake.Verify(); return; }
+        throw new Exception("Changed transport was accepted.");
     }
 
     private static void Reject(Action action)

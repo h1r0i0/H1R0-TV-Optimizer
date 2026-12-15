@@ -134,10 +134,12 @@ internal static class FirmwareProfileTests
                 writer.Write("pre-device=board2\nota-type=AB\nota-downgrade=yes\nspl-downgrade=yes\nota-wipe=yes\n");
             var risky = await OtaInspector.InspectAsync(path, null, "board2", "exact/build", "42", default);
             Check(risky.Downgrade && risky.SecurityPatchDowngrade && risky.WipesUserData);
-            var safe = risky with { ChecksumMatches = true, Downgrade = false, SecurityPatchDowngrade = false, WipesUserData = false };
+            var safe = risky with { ChecksumMatches = true, TargetBuild = "next/build", Downgrade = false,
+                SecurityPatchDowngrade = false, WipesUserData = false };
             TrustedFirmwareDownload.RequireSafeMetadata(safe);
             foreach (var blocked in new[] {
-                safe with { Downgrade = true }, safe with { SecurityPatchDowngrade = true }, safe with { WipesUserData = true }
+                safe with { Downgrade = true }, safe with { SecurityPatchDowngrade = true }, safe with { WipesUserData = true },
+                safe with { TargetBuild = null }, safe with { DeviceMatches = false }, safe with { IncrementalMatches = false }
             })
             {
                 try { TrustedFirmwareDownload.RequireSafeMetadata(blocked); }

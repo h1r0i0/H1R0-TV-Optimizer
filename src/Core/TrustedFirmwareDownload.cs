@@ -60,12 +60,15 @@ public sealed class TrustedFirmwareDownload
             var result = await OtaInspector.InspectAsync(temporary, artifact.Sha256, artifact.Device,
                 artifact.SourceFingerprint, artifact.SourceIncremental, token);
             RequireSafeMetadata(result);
+            token.ThrowIfCancellationRequested();
             File.Move(temporary, path, overwrite: true);
             return result;
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            try { File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -73,7 +76,7 @@ public sealed class TrustedFirmwareDownload
     {
         if (result.ChecksumMatches != true || result.DeviceMatches != true ||
             result.BuildMatches == false || result.IncrementalMatches == false ||
-            result.OtaType is not ("AB" or "BLOCK") || result.Downgrade ||
+            result.OtaType is not ("AB" or "BLOCK") || string.IsNullOrWhiteSpace(result.TargetBuild) || result.Downgrade ||
             result.SecurityPatchDowngrade || result.WipesUserData)
             throw new InvalidDataException("Загруженный OTA не подтвердил совместимые метаданные или объявляет понижение версии либо удаление данных.");
     }
