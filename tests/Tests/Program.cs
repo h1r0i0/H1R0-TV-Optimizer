@@ -351,7 +351,7 @@ var cases = new (string Name, Func<Task> Run)[]
 };
 
 cases = cases.Concat(OptimizationTests.Cases).Concat(FirmwareProfileTests.Cases).Concat(DnsFilteringTests.Cases)
-    .Concat(AiDiagnosticTests.Cases).Concat(AndroidCapabilityTests.Cases).Concat(AndroidAppManagerTests.Cases).Concat(AndroidPlatformPolicyTests.Cases).ToArray();
+    .Concat(AiDiagnosticTests.Cases).Concat(AndroidCapabilityTests.Cases).Concat(AndroidAppManagerTests.Cases).Concat(AndroidPlatformPolicyTests.Cases).Concat(VerifiedDownloadTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var (name, run) in cases)
