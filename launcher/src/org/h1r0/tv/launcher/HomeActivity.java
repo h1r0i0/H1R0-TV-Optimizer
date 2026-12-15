@@ -56,6 +56,7 @@ public final class HomeActivity extends Activity {
     private TextView shelfDetail;
     private ImageView shelfArtwork;
     private boolean light;
+    private String openFolder;
     private final List<ArtworkView> visibleArtwork = new ArrayList<>();
 
     private static final class ArtworkView {
@@ -186,6 +187,7 @@ public final class HomeActivity extends Activity {
         toolbar.addView(settings, weighted());
         toolbar.addView(action("Загрузки", () -> launch(new Intent(this, DownloadsActivity.class))), weighted());
         toolbar.addView(action("Центр управления", this::controlCenter), weighted());
+        if (openFolder != null) toolbar.addView(action("Закрыть папку", this::closeFolder), weighted());
         // Keep D-pad horizontal movement inside the visible toolbar instead of
         // relying on geometric focus search between unrelated app rows.
         for (int i = 0; i < toolbar.getChildCount(); i++) {
@@ -233,7 +235,7 @@ public final class HomeActivity extends Activity {
         rows.setClipToPadding(false);
         rows.setPadding(dp(6), dp(8), dp(6), dp(8));
         scroll.addView(rows);
-        List<AppEntry> apps = apps();
+        List<AppEntry> apps = displayApps();
         View initial = null;
         LinearLayout row = null;
         int widthDp = getResources().getConfiguration().screenWidthDp;
@@ -255,7 +257,7 @@ public final class HomeActivity extends Activity {
                 row = new LinearLayout(this);
                 row.setClipChildren(false);
                 row.setClipToPadding(false);
-                if (i == first && page == 0 && !showHidden) {
+                if (i == first && page == 0 && !showHidden && openFolder == null) {
                     // The first row is a dock-like shelf, not an extra app list.
                     GradientDrawable dock = new GradientDrawable();
                     dock.setCornerRadius(dp(22));
@@ -269,6 +271,7 @@ public final class HomeActivity extends Activity {
             ResolveInfo app = entry.info;
             String key = entry.key;
             FrameLayout card = appTile(entry, tileHeight, artwork, () -> {
+                if (entry.folder) { enterFolder(entry.label); return; }
                 if (showHidden) edit(app);
                 else {
                     preferences.edit().putLong("recent:" + key, System.currentTimeMillis()).apply();
@@ -281,7 +284,7 @@ public final class HomeActivity extends Activity {
             row.addView(card, tileParams);
             if (initial == null || key.equals(selectedApp)) initial = card;
         }
-        if (apps.isEmpty()) rows.addView(text(showHidden ? "Список скрытых приложений пуст" :
+        if (apps.isEmpty()) rows.addView(text(openFolder != null ? "В папке нет видимых приложений" : showHidden ? "Список скрытых приложений пуст" :
             "Установленные ТВ-приложения появятся здесь", 18));
         if (row != null) {
             for (int i = row.getChildCount(); i < columns; i++) {
@@ -305,7 +308,7 @@ public final class HomeActivity extends Activity {
             content.addView(navigation);
         }
 
-        TextView hint = text(showHidden ? "OK — показать приложение" :
+        TextView hint = text(openFolder != null ? "Папка: " + openFolder + " · Назад — главный экран" : showHidden ? "OK — показать приложение" :
             "Удерживайте OK для меню приложения", 13);
         hint.setTextColor(light ? 0xff555362 : 0xffc4b8d3);
         content.addView(hint);
@@ -396,6 +399,7 @@ public final class HomeActivity extends Activity {
                 else if (index == 1) sort();
                 else {
                     showHidden = !showHidden;
+                    openFolder = null;
                     selectedApp = null;
                     page = 0;
                     render();
@@ -437,11 +441,12 @@ public final class HomeActivity extends Activity {
         tile.setFocusable(true);
         tile.setClickable(true);
         tile.setClipToOutline(true);
-        tile.setContentDescription(entry.label + (entry.starred ? ", избранное" : "") + (entry.tv ? "" : ", мобильное приложение"));
+        tile.setContentDescription(entry.folder ? "Папка " + entry.label + ", приложений: " + entry.count :
+            entry.label + (entry.starred ? ", избранное" : "") + (entry.tv ? "" : ", мобильное приложение"));
         tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         tile.setOnClickListener(v -> execute.run());
-        tile.setOnLongClickListener(v -> { edit(entry.info); return true; });
-        Bitmap banner = artwork && entry.tv ? tileArtwork(entry, true) : null;
+        tile.setOnLongClickListener(v -> { if (entry.folder) editFolder(entry.label); else edit(entry.info); return true; });
+        Bitmap banner = artwork && !entry.folder && entry.tv ? tileArtwork(entry, true) : null;
         ImageView previewView = null;
         if (banner != null) {
             ImageView image = new ImageView(this);
@@ -464,7 +469,7 @@ public final class HomeActivity extends Activity {
             inner.setGravity(Gravity.CENTER);
             inner.setPadding(dp(8), dp(4), dp(8), dp(4));
             inner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            Bitmap icon = artwork ? tileArtwork(entry, false) : null;
+            Bitmap icon = artwork && !entry.folder ? tileArtwork(entry, false) : null;
             ImageView image = null;
             if (icon != null) {
                 image = new ImageView(this);
@@ -474,7 +479,20 @@ public final class HomeActivity extends Activity {
                 int edge = Math.min(50, height / 2);
                 inner.addView(image, new LinearLayout.LayoutParams(dp(edge), dp(edge)));
             }
-            TextView label = text((entry.starred ? "★ " : "") + entry.label, icon == null ? 18 : 14);
+            if (entry.folder) {
+                LinearLayout marks = new LinearLayout(this);
+                marks.setGravity(Gravity.CENTER);
+                for (int i = 0; i < Math.min(entry.count, 4); i++) {
+                    View mark = new View(this);
+                    GradientDrawable shape = new GradientDrawable();
+                    shape.setCornerRadius(dp(5)); shape.setColor(light ? 0xff9a90b2 : 0xffa19ab7);
+                    mark.setBackground(shape);
+                    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(18), dp(18));
+                    p.setMargins(dp(3), dp(3), dp(3), dp(3)); marks.addView(mark, p);
+                }
+                inner.addView(marks);
+            }
+            TextView label = text((entry.starred && !entry.folder ? "★ " : "") + entry.label, icon == null ? 18 : 14);
             label.setGravity(Gravity.CENTER);
             label.setMaxLines(2);
             label.setEllipsize(TextUtils.TruncateAt.END);
@@ -495,7 +513,8 @@ public final class HomeActivity extends Activity {
                     shelfArtwork.setImageBitmap(show ? ((android.graphics.drawable.BitmapDrawable) art).getBitmap() : null);
                     shelfArtwork.setVisibility(show ? View.VISIBLE : View.GONE);
                 }
-                shelfDetail.setText((entry.starred ? "Избранное · " : "") +
+                shelfDetail.setText(entry.folder ? "Папка · приложений: " + entry.count + " · OK — открыть" :
+                    (entry.starred ? "Избранное · " : "") +
                     (entry.tv ? "Приложение для ТВ" : "Мобильное приложение") + " · OK — открыть");
             }
         });
@@ -537,9 +556,123 @@ public final class HomeActivity extends Activity {
         final boolean starred;
         final long recent;
         final boolean tv;
+        final boolean folder;
+        final int count;
         AppEntry(ResolveInfo info, String key, String label, boolean starred, long recent, boolean tv) {
             this.info = info; this.key = key; this.label = label; this.starred = starred; this.recent = recent; this.tv = tv;
+            this.folder = false; this.count = 0;
         }
+        AppEntry(String name, boolean starred, int count) {
+            this.info = null; this.key = FolderPolicy.key(name); this.label = name; this.starred = starred;
+            this.recent = 0; this.tv = false; this.folder = true; this.count = count;
+        }
+    }
+
+    private String folderOf(String key) {
+        return FolderPolicy.valid(preferences.getString("folder:" + key, ""));
+    }
+
+    private List<AppEntry> displayApps() {
+        List<AppEntry> all = apps();
+        if (showHidden) return all;
+        if (openFolder != null) {
+            List<AppEntry> members = new ArrayList<>();
+            for (AppEntry entry : all) if (openFolder.equals(folderOf(entry.key))) members.add(entry);
+            if (!members.isEmpty()) return members;
+            openFolder = null; selectedApp = null; page = 0;
+        }
+        java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        java.util.Set<String> favorites = new java.util.HashSet<>();
+        for (AppEntry entry : all) {
+            String name = folderOf(entry.key);
+            if (name.isEmpty()) continue;
+            counts.put(name, counts.getOrDefault(name, 0) + 1);
+            if (entry.starred) favorites.add(name);
+        }
+        List<AppEntry> result = new ArrayList<>();
+        java.util.Set<String> emitted = new java.util.HashSet<>();
+        for (AppEntry entry : all) {
+            String name = folderOf(entry.key);
+            if (name.isEmpty()) result.add(entry);
+            else if (emitted.add(name)) result.add(new AppEntry(name, favorites.contains(name), counts.get(name)));
+        }
+        return result;
+    }
+
+    private void enterFolder(String name) {
+        openFolder = name; selectedApp = null; page = 0; render();
+    }
+
+    private void closeFolder() {
+        if (openFolder == null) return;
+        selectedApp = FolderPolicy.key(openFolder);
+        openFolder = null; page = 0; render();
+    }
+
+    @Override public void onBackPressed() {
+        if (openFolder != null) closeFolder();
+        else if (showHidden) {
+            showHidden = false; selectedApp = null; page = 0; render();
+        } else super.onBackPressed();
+    }
+
+    private java.util.Set<String> folderNames() {
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        for (java.util.Map.Entry<String, ?> item : preferences.getAll().entrySet()) {
+            if (item.getKey().startsWith("folder:") && item.getValue() instanceof String) {
+                String name = FolderPolicy.valid((String) item.getValue());
+                if (!name.isEmpty()) names.add(name);
+            }
+        }
+        return names;
+    }
+
+    private void assignFolder(String key, String name) {
+        preferences.edit().putString("folder:" + key, name).apply();
+        if (openFolder == null || !openFolder.equals(name)) {
+            openFolder = null;
+            selectedApp = name.isEmpty() ? key : FolderPolicy.key(name);
+        } else selectedApp = key;
+        page = 0; render();
+    }
+
+    private void chooseFolder(String key) {
+        List<String> names = new ArrayList<>(folderNames());
+        if (names.size() < FolderPolicy.MAX_FOLDERS) names.add("Создать папку…");
+        if (names.isEmpty()) { createFolder(key); return; }
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Переместить в папку").setItems(names.toArray(new String[0]), (dialog, index) -> {
+                if (names.get(index).equals("Создать папку…")) createFolder(key);
+                else assignFolder(key, names.get(index));
+            }).show();
+    }
+
+    private void createFolder(String key) {
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setSingleLine(true); field.setHint("Название папки");
+        field.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(32) });
+        AlertDialog dialog = new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Новая папка").setView(field).setNegativeButton("Отмена", null)
+            .setPositiveButton("Создать", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = FolderPolicy.valid(field.getText().toString());
+            if (name.isEmpty() || (folderNames().size() >= FolderPolicy.MAX_FOLDERS && !folderNames().contains(name))) {
+                field.setError("Введите допустимое название; максимум 24 папки."); return;
+            }
+            dialog.dismiss(); assignFolder(key, name);
+        });
+    }
+
+    private void editFolder(String name) {
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(name).setMessage("Расформировать папку? Приложения останутся установлены и появятся на главном экране.")
+            .setNegativeButton("Отмена", null).setPositiveButton("Расформировать", (dialog, index) -> {
+                SharedPreferences.Editor change = preferences.edit();
+                for (java.util.Map.Entry<String, ?> item : preferences.getAll().entrySet())
+                    if (item.getKey().startsWith("folder:") && name.equals(item.getValue())) change.remove(item.getKey());
+                change.apply(); openFolder = null; selectedApp = null; page = 0; render();
+            }).show();
     }
 
     private List<AppEntry> apps() {
@@ -582,12 +715,14 @@ public final class HomeActivity extends Activity {
         boolean starred = preferences.getBoolean("star:" + key, false);
         String[] items = showHidden
             ? new String[] {starred ? "Убрать из избранного" : "В избранное", "Показать"}
-            : new String[] {starred ? "Убрать из избранного" : "В избранное", "Скрыть", "Переместить раньше", "Переместить позже"};
+            : new String[] {starred ? "Убрать из избранного" : "В избранное", "Скрыть", "Переместить раньше", "Переместить позже", "В папку…", "Убрать из папки"};
         new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(app.loadLabel(getPackageManager())).setItems(items, (dialog, index) -> {
                 if (index == 0) preferences.edit().putBoolean("star:" + key, !starred).apply();
                 else if (index == 1) preferences.edit().putBoolean("hide:" + key, !showHidden).apply();
-                else { moveApp(key, index == 2 ? -1 : 1); return; }
+                else if (index == 2 || index == 3) { moveApp(key, index == 2 ? -1 : 1); return; }
+                else if (index == 4) { chooseFolder(key); return; }
+                else if (index == 5) { assignFolder(key, ""); return; }
                 render();
             }).show();
     }
@@ -605,7 +740,7 @@ public final class HomeActivity extends Activity {
             return;
         }
         preferences.edit().putString("appOrder", AppOrder.encode(keys)).putBoolean("manualOrder", true).apply();
-        selectedApp = key;
+        selectedApp = openFolder == null && !folderOf(key).isEmpty() ? FolderPolicy.key(folderOf(key)) : key;
         render();
     }
 
@@ -734,7 +869,7 @@ public final class HomeActivity extends Activity {
                             .putBoolean("recents", !manual && !recent).apply();
                     });
                     change("Скрытые приложения   ·   " + (showHidden ? "Показаны" : "Скрыты"), () -> {
-                        showHidden = !showHidden; selectedApp = null; page = 0;
+                        showHidden = !showHidden; openFolder = null; selectedApp = null; page = 0;
                     });
                     change("Анимация фокуса   ·   " + (preferences.getBoolean("focusAnimation", artwork) ? "Включена" : "Выключена"),
                         () -> preferences.edit().putBoolean("focusAnimation", !preferences.getBoolean("focusAnimation", artwork)).apply());
