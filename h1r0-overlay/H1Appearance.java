@@ -336,10 +336,11 @@ final class H1Appearance {
             if(android.os.Build.VERSION.SDK_INT>=29){open(SystemSettings.intent(host,android.provider.Settings.ACTION_WIFI_SETTINGS));return;}
             enter(()->{
                 begin(t("Изменить состояние Wi-Fi?","Change Wi-Fi state?"),t("Соединение может быть прервано","Connection may be interrupted"),false);
+                row(t("Отмена","Cancel"),"","",()->back());
                 row(enabled?t("Выключить Wi-Fi","Turn Wi-Fi off"):t("Включить Wi-Fi","Turn Wi-Fi on"),"","",()->{
                     try{networkMessage=w.setWifiEnabled(!enabled)?t("Запрос отправлен","Request sent"):t("Изменение недоступно","Change unavailable");}catch(SecurityException e){networkMessage=t("Нет разрешения","Permission denied");}
                     back();scheduleWifiRefresh();
-                });row(t("Отмена","Cancel"),"","",()->back());focus();
+                });focus();
             });
         });
         boolean connected=info!=null&&info.getSupplicantState()==android.net.wifi.SupplicantState.COMPLETED;
