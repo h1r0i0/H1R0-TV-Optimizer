@@ -50,6 +50,10 @@ try {
         (Path-Argument (Join-Path $root 'launcher/src/org/h1r0/tv/launcher/WallpaperLimits.java')),
         (Path-Argument (Join-Path $root 'launcher/tests/WallpaperLimitsTest.java')))
     Invoke-Checked (Join-Path $jdk 'java') @('-cp',(Path-Argument $wallpaperTests),'org.h1r0.tv.launcher.WallpaperLimitsTest')
+    Invoke-Checked (Join-Path $jdk 'javac') @('-encoding','UTF-8','--release','8','-d',(Path-Argument $wallpaperTests),
+        (Path-Argument (Join-Path $root 'launcher/src/org/h1r0/tv/launcher/DownloadPolicy.java')),
+        (Path-Argument (Join-Path $root 'launcher/tests/DownloadPolicyTest.java')))
+    Invoke-Checked (Join-Path $jdk 'java') @('-cp',(Path-Argument $wallpaperTests),'org.h1r0.tv.launcher.DownloadPolicyTest')
     $source = @(Get-ChildItem (Join-Path $root 'launcher/src') -Recurse -Filter '*.java' | ForEach-Object { Path-Argument $_.FullName })
     Invoke-Checked (Join-Path $jdk 'javac') (@('-encoding','UTF-8','--release','8',
         '-classpath',(Path-Argument $androidJar),'-d',(Path-Argument $classes)) + $source)

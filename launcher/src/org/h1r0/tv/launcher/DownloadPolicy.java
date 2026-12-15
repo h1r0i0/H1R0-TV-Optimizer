@@ -1,0 +1,38 @@
+package org.h1r0.tv.launcher;
+
+import java.net.URI;
+import java.util.Locale;
+
+final class DownloadPolicy {
+    static final int MAX_DOWNLOADS = 20;
+    static final String APK = "application/vnd.android.package-archive";
+
+    static URI https(String raw) {
+        if (raw == null || raw.length() > 4096) throw new IllegalArgumentException("Invalid link");
+        URI uri = URI.create(raw.trim());
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null ||
+                uri.getRawUserInfo() != null || uri.getRawFragment() != null ||
+                (uri.getPort() != -1 && uri.getPort() != 443))
+            throw new IllegalArgumentException("HTTPS link required");
+        return uri;
+    }
+
+    static String filename(String requested, URI url) {
+        String name = requested == null ? "" : requested.trim();
+        if (name.isEmpty()) {
+            String path = url.getPath();
+            name = path == null ? "" : path.substring(path.lastIndexOf('/') + 1);
+            if (name.isEmpty()) name = "download.bin";
+            name = name.replaceAll("[^\\p{L}\\p{N}._ -]", "_");
+        }
+        if (name.length() > 100 || !name.matches("[\\p{L}\\p{N}][\\p{L}\\p{N}._ -]*") ||
+                name.endsWith(".") || name.endsWith(" ") || name.contains(".."))
+            throw new IllegalArgumentException("Invalid filename");
+        return name;
+    }
+
+    static boolean isApk(String name, String mime) {
+        return APK.equalsIgnoreCase(mime) ||
+            (name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk"));
+    }
+}

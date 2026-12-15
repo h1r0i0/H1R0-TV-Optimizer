@@ -1,0 +1,279 @@
+package org.h1r0.tv.launcher;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.OpenableColumns;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.net.URI;
+import java.util.UUID;
+
+/** User-initiated downloads. Android owns the transfer and package installation. */
+public final class DownloadsActivity extends Activity {
+    private static final int PICK_APK = 8;
+    private static final int ACCENT = 0xffb98dff;
+    private DownloadManager manager;
+    private LinearLayout history;
+    private EditText link;
+    private EditText filename;
+    private TextView status;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(0xff101016);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(32), dp(20), dp(32), dp(24));
+        scroll.addView(body);
+        body.addView(text("Приложения и загрузки", 28, true));
+        body.addView(text("Устанавливайте приложения прямо на ТВ. Используйте доверенные источники.", 16, false));
+        LinearLayout actions = new LinearLayout(this);
+        actions.addView(button("Google Play", this::store), weighted());
+        actions.addView(button("Установить APK из файлов", this::pickApk), weighted());
+        actions.addView(button("Назад", this::finish), weighted());
+        body.addView(actions);
+        link = input("HTTPS-ссылка на сайт или файл", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        filename = input("Имя файла (необязательно), например app.apk", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        body.addView(link);
+        body.addView(filename);
+        LinearLayout links = new LinearLayout(this);
+        links.addView(button("Открыть сайт", this::browse), weighted());
+        links.addView(button("Скачать файл", this::enqueue), weighted());
+        body.addView(links);
+        body.addView(text("Для прямой ссылки без расширения укажите имя файла. APKS/XAPK пока не устанавливаются.", 15, false));
+        body.addView(text("Загрузки", 22, true));
+        body.addView(button("Обновить список", this::refresh));
+        status = text("", 15, false);
+        body.addView(status);
+        history = new LinearLayout(this);
+        history.setOrientation(LinearLayout.VERTICAL);
+        body.addView(history);
+        setContentView(scroll);
+        actions.getChildAt(0).requestFocus();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (history != null) refresh();
+    }
+
+    private void store() {
+        Intent intent = getPackageManager().getLeanbackLaunchIntentForPackage("com.android.vending");
+        if (intent == null) intent = getPackageManager().getLaunchIntentForPackage("com.android.vending");
+        if (intent == null) {
+            notice("Google Play недоступен на этом устройстве. Используйте проверенный APK.");
+            return;
+        }
+        open(intent);
+    }
+
+    private URI address() { return DownloadPolicy.https(link.getText().toString()); }
+
+    private void browse() {
+        try {
+            open(new Intent(Intent.ACTION_VIEW, Uri.parse(address().toASCIIString()))
+                .addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (IllegalArgumentException ex) { notice("Введите корректную HTTPS-ссылку."); }
+    }
+
+    private void enqueue() {
+        if (manager == null) { notice("Системный менеджер загрузок недоступен."); return; }
+        try {
+            URI url = address();
+            String name = DownloadPolicy.filename(filename.getText().toString(), url);
+            new AlertDialog.Builder(this).setTitle("Скачать файл?")
+                .setMessage(name + "\nИсточник: " + url.getHost() +
+                    "\nФайл может быть большим. Проверяйте источник и свободное место. Установка автоматически не начнётся.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Скачать", (d, w) -> startDownload(url, name)).show();
+        } catch (IllegalArgumentException ex) { notice("Нужна корректная HTTPS-ссылка и безопасное имя файла."); }
+    }
+
+    private void startDownload(URI url, String name) {
+        try (Cursor cursor = manager.query(new DownloadManager.Query())) {
+            if (cursor == null || cursor.getCount() >= DownloadPolicy.MAX_DOWNLOADS) {
+                notice("Удалите ненужные загрузки (лимит списка: 20)."); return;
+            }
+            File storage = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (storage == null || storage.getUsableSpace() < 128L * 1024 * 1024) {
+                notice("Недостаточно свободного места для новой загрузки."); return;
+            }
+            String target = "H1R0-" + UUID.randomUUID().toString() + "-" + name;
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url.toASCIIString()))
+                .setTitle(name).setDescription("H1R0 · загрузка по выбору пользователя")
+                .setAllowedOverRoaming(false)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            if (DownloadPolicy.isApk(name, null)) request.setMimeType(DownloadPolicy.APK);
+            if (Build.VERSION.SDK_INT >= 29)
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, target);
+            else
+                request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, target);
+            manager.enqueue(request);
+            link.setText(""); filename.setText("");
+            refresh();
+            notice("Загрузка запущена. Можно вернуться на главный экран.");
+        } catch (RuntimeException ex) { notice("Android не смог начать загрузку. Проверьте сеть и накопитель."); }
+    }
+
+    private void refresh() {
+        history.removeAllViews();
+        if (manager == null) { status.setText("Системный менеджер загрузок недоступен."); return; }
+        try (Cursor cursor = manager.query(new DownloadManager.Query())) {
+            if (cursor == null) { status.setText("Не удалось прочитать загрузки."); return; }
+            status.setText(cursor.getCount() == 0 ? "Загрузок пока нет." :
+                "Файлов: " + cursor.getCount() + " · Обновляйте список для проверки прогресса.");
+            int shown = 0;
+            while (shown++ < DownloadPolicy.MAX_DOWNLOADS && cursor.moveToNext()) {
+                final long id = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID));
+                final String name = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE));
+                final int state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                final long done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                final long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                history.addView(text(name == null ? "Файл" : name, 18, true));
+                String detail;
+                switch (state) {
+                    case DownloadManager.STATUS_SUCCESSFUL: detail = "Готово"; break;
+                    case DownloadManager.STATUS_FAILED: detail = "Не удалось скачать"; break;
+                    case DownloadManager.STATUS_RUNNING: detail = "Скачивается"; break;
+                    case DownloadManager.STATUS_PAUSED: detail = "Приостановлено"; break;
+                    default: detail = "Ожидает загрузки";
+                }
+                history.addView(text(detail + " · " + Math.max(0, done / 1048576) + " МиБ" +
+                    (total > 0 ? " / " + total / 1048576 + " МиБ" : ""), 15, false));
+                LinearLayout row = new LinearLayout(this);
+                if (state == DownloadManager.STATUS_SUCCESSFUL) {
+                    final String mime = manager.getMimeTypeForDownloadedFile(id);
+                    final boolean apk = DownloadPolicy.isApk(name, mime);
+                    row.addView(button(apk ? "Установить APK" : "Открыть файл", () -> openDownloaded(id, apk)), weighted());
+                }
+                row.addView(button(state == DownloadManager.STATUS_RUNNING || state == DownloadManager.STATUS_PENDING ||
+                    state == DownloadManager.STATUS_PAUSED ? "Отменить" : "Удалить", () -> remove(id)), weighted());
+                history.addView(row);
+            }
+        } catch (RuntimeException ex) { status.setText("Не удалось прочитать системный список загрузок."); }
+    }
+
+    private void remove(long id) {
+        new AlertDialog.Builder(this).setTitle("Удалить загрузку и файл?")
+            .setNegativeButton("Нет", null).setPositiveButton("Удалить", (d, w) -> {
+                try { manager.remove(id); refresh(); }
+                catch (RuntimeException ex) { notice("Не удалось удалить загрузку."); }
+            }).show();
+    }
+
+    private void openDownloaded(long id, boolean apk) {
+        try {
+            Uri uri = manager.getUriForDownloadedFile(id);
+            if (uri == null || !"content".equals(uri.getScheme())) {
+                notice("Файл ещё не готов или удалён."); return;
+            }
+            String mime = manager.getMimeTypeForDownloadedFile(id);
+            if (apk || DownloadPolicy.isApk(null, mime)) install(uri);
+            else open(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, mime == null ? "application/octet-stream" : mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Открыть файл"));
+        } catch (RuntimeException ex) { notice("Файл недоступен."); }
+    }
+
+    private boolean installationAllowed() {
+        if (getPackageManager().canRequestPackageInstalls()) return true;
+        new AlertDialog.Builder(this).setTitle("Разрешение Android")
+            .setMessage("Для установки APK Android требует разрешить установку из H1R0. Это необязательно для Google Play. После разрешения выберите APK повторно.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Открыть настройки", (d, w) -> open(new Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())))).show();
+        return false;
+    }
+
+    private void pickApk() {
+        if (!installationAllowed()) return;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_APK);
+        } catch (RuntimeException ex) { notice("Системный выбор файлов недоступен на этом ТВ."); }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_APK || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (!"content".equals(uri.getScheme())) { notice("Выберите локальный APK через системный выбор файлов."); return; }
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            String name = cursor != null && cursor.moveToFirst() ? cursor.getString(0) : null;
+            if (!DownloadPolicy.isApk(name, getContentResolver().getType(uri))) {
+                notice("Выберите обычный APK. APKS/XAPK пока не поддерживаются."); return;
+            }
+            install(uri);
+        } catch (RuntimeException ex) { notice("Не удалось прочитать APK."); }
+    }
+
+    private void install(Uri uri) {
+        if (!installationAllowed()) return;
+        // Never install silently. Android handles signatures, compatibility, user confirmation and restrictions.
+        open(new Intent(Intent.ACTION_INSTALL_PACKAGE, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+    }
+
+    private void open(Intent intent) {
+        try { startActivity(intent); }
+        catch (RuntimeException ex) { notice("Действие недоступно на этом ТВ. Проверьте установленные приложения."); }
+    }
+
+    private EditText input(String hint, int type) {
+        EditText edit = new EditText(this);
+        edit.setSingleLine(true); edit.setHint(hint); edit.setInputType(type);
+        edit.setTextColor(Color.WHITE); edit.setHintTextColor(0xffc4b8d3);
+        edit.setBackground(surface(false)); edit.setPadding(dp(12), dp(10), dp(12), dp(10));
+        edit.setOnFocusChangeListener((v, focused) -> edit.setBackground(surface(focused)));
+        return edit;
+    }
+    private Button button(String label, Runnable action) {
+        Button b = new Button(this);
+        b.setId(View.generateViewId()); b.setText(label); b.setAllCaps(false);
+        b.setFocusable(true); b.setTextColor(Color.WHITE); b.setBackground(surface(false));
+        b.setOnFocusChangeListener((v, focused) -> b.setBackground(surface(focused)));
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+    private GradientDrawable surface(boolean focused) {
+        GradientDrawable d = new GradientDrawable(); d.setCornerRadius(dp(12));
+        d.setColor(focused ? 0xff503774 : 0xff261e35);
+        if (focused) d.setStroke(dp(3), ACCENT);
+        return d;
+    }
+    private TextView text(String value, int size, boolean bold) {
+        TextView t = new TextView(this); t.setText(value); t.setTextSize(size);
+        t.setTextColor(0xfff1ebff); t.setPadding(0, dp(5), 0, dp(5));
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+    private LinearLayout.LayoutParams weighted() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        p.setMargins(dp(4), dp(4), dp(4), dp(4)); return p;
+    }
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+    private void notice(String value) { Toast.makeText(this, value, Toast.LENGTH_LONG).show(); }
+}

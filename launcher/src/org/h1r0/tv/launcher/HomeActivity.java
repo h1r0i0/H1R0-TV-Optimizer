@@ -138,6 +138,7 @@ public final class HomeActivity extends Activity {
         LinearLayout toolbar = new LinearLayout(this);
         Button settings = action("Настройки", () -> launch(new Intent(Settings.ACTION_SETTINGS)));
         toolbar.addView(settings, weighted());
+        toolbar.addView(action("Загрузки", () -> launch(new Intent(this, DownloadsActivity.class))), weighted());
         toolbar.addView(action("Оформление", this::appearance), weighted());
         toolbar.addView(action("Сортировка", this::sort), weighted());
         toolbar.addView(action(showHidden ? "Все приложения" : "Скрытые", () -> {
