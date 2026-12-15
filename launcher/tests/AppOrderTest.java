@@ -20,6 +20,14 @@ public final class AppOrderTest {
         check(AppOrder.move(keys, groups, "a/A", 1));
         check(keys.get(0).equals("b/B"));
         check(!AppOrder.move(keys, groups, "a/A", 2));
+        List<String> grouped = new ArrayList<>(Arrays.asList("a/A", "b/B", "c/C", "d/D", "e/E"));
+        List<String> slots = Arrays.asList("root", "folder", "root", "folder", "root");
+        check(AppOrder.moveWithin(grouped, slots, "a/A", 5));
+        check(grouped.equals(Arrays.asList("c/C", "b/B", "e/E", "d/D", "a/A")));
+        check(!AppOrder.moveWithin(grouped, slots, "a/A", 1));
+        check(AppOrder.moveWithin(grouped, slots, "a/A", -1));
+        check(grouped.get(2).equals("a/A"));
+        check(!AppOrder.moveWithin(grouped, slots, "missing", -1));
         System.out.println("PASS launcher manual app order and favorite boundaries");
     }
 }

@@ -57,6 +57,10 @@ public final class HomeActivity extends Activity {
     private ImageView shelfArtwork;
     private boolean light;
     private String openFolder;
+    private List<String> draftOrder;
+    private List<String> draftGroups;
+    private String movingKey;
+    private int visibleColumns = 2;
     private final List<ArtworkView> visibleArtwork = new ArrayList<>();
 
     private static final class ArtworkView {
@@ -77,6 +81,8 @@ public final class HomeActivity extends Activity {
 
     @Override public void onStop() {
         super.onStop();
+        // Abandon an unconfirmed arrangement on exit.
+        clearMove();
         // Keep only small preferences and focus state while another app runs.
         releaseContent();
     }
@@ -150,7 +156,7 @@ public final class HomeActivity extends Activity {
         File art = new File(getFilesDir(), "wallpaper.jpg");
         // Lite mode is the default even for users who previously imported art.
         // Wallpapers are a separate opt-in; memory pressure overrides it.
-        if (preferences.getBoolean("wallpaperEnabled", false) && !suppressWallpaper && art.isFile()) {
+        if (draftOrder == null && preferences.getBoolean("wallpaperEnabled", false) && !suppressWallpaper && art.isFile()) {
             Bitmap wallpaper = readWallpaper(art);
             if (wallpaper != null) {
                 ImageView image = new ImageView(this);
@@ -240,8 +246,9 @@ public final class HomeActivity extends Activity {
         LinearLayout row = null;
         int widthDp = getResources().getConfiguration().screenWidthDp;
         int columns = Math.max(2, Math.min(5, (widthDp - 84) / 140));
+        visibleColumns = columns;
         int tileHeight = Math.max(74, Math.min(150, (widthDp - 84 - columns * 16) / columns * 9 / 16));
-        boolean artwork = artworkEnabled();
+        boolean artwork = draftOrder == null && artworkEnabled();
         int size = WallpaperLimits.pageSize(columns);
         int pages = WallpaperLimits.pageCount(apps.size(), size);
         page = WallpaperLimits.clampPage(page, pages);
@@ -308,7 +315,7 @@ public final class HomeActivity extends Activity {
             content.addView(navigation);
         }
 
-        TextView hint = text(openFolder != null ? "Папка: " + openFolder + " · Назад — главный экран" : showHidden ? "OK — показать приложение" :
+        TextView hint = text(draftOrder != null ? "Перемещение · стрелки — позиция · OK — сохранить · Назад — отменить" : openFolder != null ? "Папка: " + openFolder + " · Назад — главный экран" : showHidden ? "OK — показать приложение" :
             "Удерживайте OK для меню приложения", 13);
         hint.setTextColor(light ? 0xff555362 : 0xffc4b8d3);
         content.addView(hint);
@@ -444,8 +451,8 @@ public final class HomeActivity extends Activity {
         tile.setContentDescription(entry.folder ? "Папка " + entry.label + ", приложений: " + entry.count :
             entry.label + (entry.starred ? ", избранное" : "") + (entry.tv ? "" : ", мобильное приложение"));
         tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        tile.setOnClickListener(v -> execute.run());
-        tile.setOnLongClickListener(v -> { if (entry.folder) editFolder(entry.label); else edit(entry.info); return true; });
+        tile.setOnClickListener(v -> { if (draftOrder == null) execute.run(); });
+        tile.setOnLongClickListener(v -> { if (draftOrder == null) { if (entry.folder) editFolder(entry.label); else edit(entry.info); } return true; });
         Bitmap banner = artwork && !entry.folder && entry.tv ? tileArtwork(entry, true) : null;
         ImageView previewView = null;
         if (banner != null) {
@@ -532,7 +539,7 @@ public final class HomeActivity extends Activity {
         GradientDrawable outline = new GradientDrawable();
         outline.setColor(Color.TRANSPARENT);
         outline.setCornerRadius(dp(16));
-        outline.setStroke(dp(focused ? 3 : 1), focused ? (light ? 0xff5d5478 : 0xffece8f5) : (light ? 0x33716d80 : 0x33ffffff));
+        outline.setStroke(dp(focused ? 3 : 1), focused ? (draftOrder != null ? (light ? 0xff62518f : 0xffb98dff) : (light ? 0xff5d5478 : 0xffece8f5)) : (light ? 0x33716d80 : 0x33ffffff));
         tile.setForeground(outline);
         tile.setTranslationZ(focused ? dp(8) : 0);
         tile.animate().cancel();
@@ -610,7 +617,8 @@ public final class HomeActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (openFolder != null) closeFolder();
+        if (draftOrder != null) finishMove(false);
+        else if (openFolder != null) closeFolder();
         else if (showHidden) {
             showHidden = false; selectedApp = null; page = 0; render();
         } else super.onBackPressed();
@@ -693,8 +701,8 @@ public final class HomeActivity extends Activity {
         Comparator<AppEntry> order = Comparator.comparing((AppEntry item) -> item.label, collation);
         if (preferences.getBoolean("recents", false))
             order = Comparator.comparingLong((AppEntry item) -> item.recent).reversed().thenComparing(order);
-        if (preferences.getBoolean("manualOrder", false) && !showHidden) {
-            java.util.Map<String, Integer> ranks = AppOrder.ranks(preferences.getString("appOrder", ""));
+        if ((draftOrder != null || preferences.getBoolean("manualOrder", false)) && !showHidden) {
+            java.util.Map<String, Integer> ranks = AppOrder.ranks(draftOrder != null ? AppOrder.encode(draftOrder) : preferences.getString("appOrder", ""));
             order = Comparator.comparingInt((AppEntry item) -> ranks.getOrDefault(item.key, Integer.MAX_VALUE)).thenComparing(order);
         }
         list.sort(Comparator.comparing((AppEntry item) -> !item.starred).thenComparing(order));
@@ -715,33 +723,68 @@ public final class HomeActivity extends Activity {
         boolean starred = preferences.getBoolean("star:" + key, false);
         String[] items = showHidden
             ? new String[] {starred ? "Убрать из избранного" : "В избранное", "Показать"}
-            : new String[] {starred ? "Убрать из избранного" : "В избранное", "Скрыть", "Переместить раньше", "Переместить позже", "В папку…", "Убрать из папки"};
+            : new String[] {starred ? "Убрать из избранного" : "В избранное", "Скрыть", "Переместить стрелками", "В папку…", "Убрать из папки"};
         new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(app.loadLabel(getPackageManager())).setItems(items, (dialog, index) -> {
                 if (index == 0) preferences.edit().putBoolean("star:" + key, !starred).apply();
                 else if (index == 1) preferences.edit().putBoolean("hide:" + key, !showHidden).apply();
-                else if (index == 2 || index == 3) { moveApp(key, index == 2 ? -1 : 1); return; }
-                else if (index == 4) { chooseFolder(key); return; }
-                else if (index == 5) { assignFolder(key, ""); return; }
+                else if (index == 2) { beginMove(key); return; }
+                else if (index == 3) { chooseFolder(key); return; }
+                else if (index == 4) { assignFolder(key, ""); return; }
                 render();
             }).show();
     }
 
-    private void moveApp(String key, int delta) {
+    private void beginMove(String key) {
         List<AppEntry> current = apps();
-        List<String> keys = new ArrayList<>();
-        List<Boolean> favorites = new ArrayList<>();
+        draftOrder = new ArrayList<>();
+        draftGroups = new ArrayList<>();
         for (AppEntry entry : current) {
-            keys.add(entry.key);
-            favorites.add(entry.starred);
+            draftOrder.add(entry.key);
+            draftGroups.add((entry.starred ? "favorite:" : "other:") + folderOf(entry.key));
         }
-        if (!AppOrder.move(keys, favorites, key, delta)) {
-            message("Приложение уже на краю своей группы. Избранные идут первыми.");
-            return;
-        }
-        preferences.edit().putString("appOrder", AppOrder.encode(keys)).putBoolean("manualOrder", true).apply();
-        selectedApp = openFolder == null && !folderOf(key).isEmpty() ? FolderPolicy.key(folderOf(key)) : key;
+        if (!draftOrder.contains(key)) { clearMove(); return; }
+        movingKey = key;
+        selectedApp = key;
         render();
+    }
+
+    private void clearMove() {
+        draftOrder = null; draftGroups = null; movingKey = null;
+    }
+
+    private void finishMove(boolean save) {
+        String key = movingKey;
+        if (save && draftOrder != null)
+            preferences.edit().putString("appOrder", AppOrder.encode(draftOrder)).putBoolean("manualOrder", true).apply();
+        clearMove();
+        selectedApp = key;
+        render();
+    }
+
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (draftOrder == null) return super.dispatchKeyEvent(event);
+        int delta = 0;
+        switch (event.getKeyCode()) {
+            case android.view.KeyEvent.KEYCODE_DPAD_LEFT: delta = -1; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT: delta = 1; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_UP: delta = -visibleColumns; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_DOWN: delta = visibleColumns; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_CENTER:
+            case android.view.KeyEvent.KEYCODE_ENTER:
+                if (event.getAction() == android.view.KeyEvent.ACTION_UP) finishMove(true);
+                return true;
+            case android.view.KeyEvent.KEYCODE_BACK:
+                if (event.getAction() == android.view.KeyEvent.ACTION_UP) finishMove(false);
+                return true;
+            default: return super.dispatchKeyEvent(event);
+        }
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN &&
+                AppOrder.moveWithin(draftOrder, draftGroups, movingKey, delta)) {
+            selectedApp = movingKey;
+            render();
+        }
+        return true;
     }
 
     private void sort() {

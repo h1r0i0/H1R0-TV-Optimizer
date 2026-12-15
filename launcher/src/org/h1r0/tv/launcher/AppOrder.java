@@ -27,6 +27,26 @@ final class AppOrder {
         return result.toString();
     }
 
+    // The groups describe fixed slots. Shift only within matching slots;
+    // a folder or favorite boundary never changes membership as a side effect.
+    static boolean moveWithin(List<String> keys, List<String> groups, String selected, int delta) {
+        if (keys.size() != groups.size() || delta == 0) return false;
+        int from = keys.indexOf(selected);
+        if (from < 0 || groups.get(from) == null) return false;
+        java.util.List<Integer> slots = new java.util.ArrayList<>();
+        for (int i = 0; i < groups.size(); i++)
+            if (groups.get(from).equals(groups.get(i))) slots.add(i);
+        int position = slots.indexOf(from);
+        int target = (int)Math.max(0L, Math.min((long)slots.size() - 1, (long)position + delta));
+        if (position == target) return false;
+        int direction = target > position ? 1 : -1;
+        while (position != target) {
+            Collections.swap(keys, slots.get(position), slots.get(position + direction));
+            position += direction;
+        }
+        return true;
+    }
+
     static boolean move(List<String> keys, List<Boolean> favorites, String selected, int delta) {
         if (keys.size() != favorites.size() || (delta != -1 && delta != 1)) return false;
         int from = keys.indexOf(selected);
