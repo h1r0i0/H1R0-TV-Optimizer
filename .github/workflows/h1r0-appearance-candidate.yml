@@ -1,0 +1,55 @@
+name: H1R0 TV appearance candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [chatgpt/launcher-home-fix]
+    paths: ['h1r0-overlay/**', '.github/workflows/h1r0-appearance-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Gathin23/cleanyourtv
+          ref: 30b33f18004ff56db85a6c015cdfa75e6cf711fd
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Apply H1R0 overlay
+        run: |
+          cp -r project/h1r0-overlay upstream/
+          cd upstream
+          python3 h1r0-overlay/customize.py
+      - name: Build and unit test
+        run: |
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
+          cd upstream/launcher
+          chmod +x gradlew
+          ./gradlew testReleaseUnitTest assembleRelease -PlauncherApplicationId=com.h1r0.tvhome.preview --no-daemon --console=plain
+      - name: Verify and package
+        run: |
+          mkdir -p candidate
+          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk candidate/H1R0-TV-Appearance-Preview.apk
+          cp upstream/LICENSE candidate/LICENSE.txt
+          cp upstream/launcher/FONT-LICENSE-OFL.txt candidate/FONT-LICENSE-OFL.txt
+          cp upstream/themes/aerial/CREDITS.md candidate/AERIAL-CREDITS.md
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs candidate/H1R0-TV-Appearance-Preview.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/H1R0-TV-Appearance-Preview.apk > candidate/APK_INFO.txt
+          cat candidate/APK_INFO.txt
+          cd candidate
+          sha256sum H1R0-TV-Appearance-Preview.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H1R0-TV-Appearance-Preview
+          path: candidate/
+          retention-days: 7
