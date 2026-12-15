@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/Core/Core.csproj" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="../../contracts/android/apk-install-fixtures.v1.json" LogicalName="H1R0.TV.ApkInstallFixtures.json" /></ItemGroup>
 </Project>

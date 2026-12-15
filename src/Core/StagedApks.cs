@@ -23,28 +23,18 @@ internal sealed class StagedApks(string source, string directory) : IDisposable
         try
         {
             await using var input = File.OpenRead(file);
-            if (input.Length is <= 0 or > MaxBytes) throw new InvalidDataException("Превышен допустимый размер APK.");
-            staged.Sha256 = Convert.ToHexString(await SHA256.HashDataAsync(input, token)).ToLowerInvariant();
-            input.Position = 0;
+            var length = input.Length;
+            if (length is <= 0 or > MaxBytes) throw new InvalidDataException("Превышен допустимый размер APK.");
+            var snapshot = Path.Combine(temp, extension == ".apk" ? "part-0.apk" : "source.apks");
+            using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            await CopyExactAsync(input, snapshot, length, token, digest);
+            staged.Sha256 = Convert.ToHexString(digest.GetHashAndReset()).ToLowerInvariant();
             if (extension == ".apk")
-                await staged.CopyAsync(input, temp, input.Length, token);
+                staged.KeepPart(snapshot, length);
             else
             {
-                if (!await OtaInspector.HasBoundedDirectoryAsync(input, token))
-                    throw new InvalidDataException("Каталог APKS не прошёл проверку размеров.");
-                input.Position = 0;
-                using var archive = new ZipArchive(input, ZipArchiveMode.Read);
-                var entries = archive.Entries.Where(x => x.Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)).ToArray();
-                if (archive.Entries.Count > 512 || entries.Length is < 1 or > 32 ||
-                    entries.Select(x => x.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != entries.Length)
-                    throw new InvalidDataException("APKS содержит неоднозначный набор APK.");
-                foreach (var entry in entries)
-                {
-                    if (entry.Length is <= 0 or > MaxBytes || entry.Length > MaxBytes - staged.Bytes)
-                        throw new InvalidDataException("Размер распакованных APK превышает лимит.");
-                    using var part = entry.Open();
-                    await staged.CopyAsync(part, temp, entry.Length, token);
-                }
+                await staged.ExtractAsync(snapshot, token);
+                File.Delete(snapshot);
             }
             return staged;
         }
@@ -55,10 +45,32 @@ internal sealed class StagedApks(string source, string directory) : IDisposable
         }
     }
 
-    private async Task CopyAsync(Stream sourceStream, string temp, long expected, CancellationToken token)
+    private async Task ExtractAsync(string snapshot, CancellationToken token)
     {
-        var path = Path.Combine(temp, $"part-{paths.Count}.apk");
-        await using (var destination = File.Create(path))
+        await using var input = File.OpenRead(snapshot);
+        if (!await OtaInspector.HasBoundedDirectoryAsync(input, token))
+            throw new InvalidDataException("Каталог APKS не прошёл проверку размеров.");
+        input.Position = 0;
+        using var archive = new ZipArchive(input, ZipArchiveMode.Read);
+        var entries = archive.Entries.Where(x => x.Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (archive.Entries.Count > 512 || entries.Length is < 1 or > 32 ||
+            entries.Select(x => x.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != entries.Length)
+            throw new InvalidDataException("APKS содержит неоднозначный набор APK.");
+        foreach (var entry in entries)
+        {
+            if (entry.Length is <= 0 or > MaxBytes || entry.Length > MaxBytes - Bytes)
+                throw new InvalidDataException("Размер распакованных APK превышает лимит.");
+            var path = Path.Combine(directory, $"part-{paths.Count}.apk");
+            using var part = entry.Open();
+            await CopyExactAsync(part, path, entry.Length, token);
+            KeepPart(path, entry.Length);
+        }
+    }
+
+    private static async Task CopyExactAsync(Stream sourceStream, string path, long expected, CancellationToken token,
+        IncrementalHash? digest = null)
+    {
+        await using (var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
         {
             var buffer = new byte[64 * 1024];
             long total = 0;
@@ -67,10 +79,15 @@ internal sealed class StagedApks(string source, string directory) : IDisposable
             {
                 total += count;
                 if (total > expected) throw new InvalidDataException("Размер части APK не совпадает с заявленным.");
+                digest?.AppendData(buffer.AsSpan(0, count));
                 await destination.WriteAsync(buffer.AsMemory(0, count), token);
             }
             if (total != expected) throw new InvalidDataException("Часть APK повреждена.");
         }
+    }
+
+    private void KeepPart(string path, long expected)
+    {
         paths.Add(path);
         locks.Add(File.OpenRead(path));
         Bytes += expected;

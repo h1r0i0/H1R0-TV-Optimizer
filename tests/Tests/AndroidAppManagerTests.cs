@@ -8,8 +8,60 @@ internal static class AndroidAppManagerTests
         ("APKS extracts under generated names and rejects duplicate entries", Stage),
         ("Happ source and Android install errors are narrow", Sources),
         ("APK updates protect system and multi-user package code", Installed),
-        ("APK journal survives restart and records confirmation separately", History)
+        ("APK journal survives restart and records confirmation separately", History),
+        ("APK inspection distinguishes disk capacity and change of Android instance", Guards),
+        ("Portable APK fixtures cover compatibility and final Android status", PortableFixtures)
     ];
+
+    private static Task Guards()
+    {
+        var first = new AdbResult(0, "e3fc592c-ae88-4ef6-9193-397c4f40cdbe", "");
+        var second = new AdbResult(0, "5e2f4322-edaa-4d9b-bf73-95804049fb55", "");
+        var android = new AdbResult(0, "89abcdef01234567", "");
+        var denied = new AdbResult(1, "Permission denied", "");
+        Check(AndroidAppManager.InstanceHash(first, android) != AndroidAppManager.InstanceHash(second, android));
+        Check(AndroidAppManager.InstanceHash(denied, android) is { Length: 64 });
+        Check(AndroidAppManager.InstanceHash(denied, denied) is null);
+        AndroidAppManager.RequireFreeSpace(66, 1048576);
+        foreach (double? storage in new double?[] { null, 65.99, double.NaN })
+        {
+            try { AndroidAppManager.RequireFreeSpace(storage, 1048576); }
+            catch (InvalidOperationException) { continue; }
+            throw new Exception("Invalid capacity was accepted");
+        }
+        return Task.CompletedTask;
+    }
+
+    private static Task PortableFixtures()
+    {
+        using var resource = typeof(AndroidAppManagerTests).Assembly.GetManifestResourceStream("H1R0.TV.ApkInstallFixtures.json")!;
+        using var document = System.Text.Json.JsonDocument.Parse(resource);
+        Check(document.RootElement.GetProperty("schemaVersion").GetInt32() == 1);
+        foreach (var fixture in document.RootElement.GetProperty("compatibility").EnumerateArray())
+        {
+            string[] Values(string key) => fixture.GetProperty(key).EnumerateArray().Select(x => x.GetString()!).ToArray();
+            var expected = fixture.GetProperty("expected").GetString();
+            var apk = new ApkManifest("org.h1r0.fixture", 1, null, fixture.GetProperty("minSdk").GetInt32(), Values("apkAbis"), ["fixture"]);
+            try
+            {
+                Check(AndroidAppManager.ValidateSet([apk], fixture.GetProperty("sdk").GetInt32(), Values("deviceAbis")).Abi == expected);
+            }
+            catch (InvalidDataException ex)
+            {
+                Check((expected == "abi_mismatch" && ex.Message.Contains("ABI")) ||
+                    (expected == "sdk_too_low" && ex.Message.Contains("более новую версию")));
+            }
+        }
+        foreach (var fixture in document.RootElement.GetProperty("finalStatus").EnumerateArray())
+        {
+            var result = new AdbResult(fixture.GetProperty("exitCode").GetInt32(), fixture.GetProperty("output").GetString()!,
+                fixture.GetProperty("error").GetString()!);
+            var status = AndroidAppManager.InstallationSucceeded(result) ? "confirmed_transport" :
+                AndroidAppManager.InstallFailureKind(result.Output + "\n" + result.Error);
+            Check(status == fixture.GetProperty("expected").GetString());
+        }
+        return Task.CompletedTask;
+    }
 
     private static Task History()
     {

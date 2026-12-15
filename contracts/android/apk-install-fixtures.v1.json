@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "compatibility": [
+    {"name":"Mi Box S Android 9 ARM32 model", "sdk":28, "deviceAbis":["armeabi-v7a"], "minSdk":24, "apkAbis":["arm64-v8a","armeabi-v7a"], "expected":"armeabi-v7a"},
+    {"name":"Android 12 arm64", "sdk":31, "deviceAbis":["arm64-v8a","armeabi-v7a"], "minSdk":24, "apkAbis":["arm64-v8a","armeabi-v7a"], "expected":"arm64-v8a"},
+    {"name":"No ARM translation", "sdk":31, "deviceAbis":["x86_64","x86"], "minSdk":24, "apkAbis":["arm64-v8a"], "expected":"abi_mismatch"},
+    {"name":"Future SDK", "sdk":28, "deviceAbis":["armeabi-v7a"], "minSdk":31, "apkAbis":["armeabi-v7a"], "expected":"sdk_too_low"},
+    {"name":"Device ABI unavailable", "sdk":31, "deviceAbis":[], "minSdk":24, "apkAbis":["armeabi-v7a"], "expected":"abi_mismatch"}
+  ],
+  "finalStatus": [
+    {"exitCode":0, "output":"Success", "error":"", "expected":"confirmed_transport"},
+    {"exitCode":0, "output":"Success\nFailure [INSTALL_FAILED_MISSING_SPLIT]", "error":"", "expected":"missing_split"},
+    {"exitCode":1, "output":"", "error":"adb: failed to install: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]", "expected":"signature_conflict"},
+    {"exitCode":1, "output":"Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]", "error":"", "expected":"insufficient_storage"},
+    {"exitCode":1, "output":"Failure [INSTALL_FAILED_USER_RESTRICTED]", "error":"", "expected":"blocked_by_policy"},
+    {"exitCode":1, "output":"", "error":"adb: device offline", "expected":"unconfirmed"}
+  ]
+}

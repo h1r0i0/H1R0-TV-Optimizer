@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -15,6 +16,7 @@ public sealed record AndroidAppPlan(string File, string Sha256, string Package, 
 {
     public string LaunchMode { get; init; } = "unknown";
     public string NativeAbis { get; init; } = "";
+    internal string? InstanceHash { get; init; }
 }
 
 public sealed class AndroidApkTools(string aapt2, string java, string apksignerJar)
@@ -141,10 +143,19 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
             throw new InvalidOperationException("APK, версия приложения или ТВ изменились. Повторите анализ.");
         journal.RequireNoPendingOtherModules(confirmed.Target);
         var attempt = history.Begin(confirmed);
-        var result = await pinned.InstallPackageSetAsync(selected.Id, confirmed.Target.UserId, staged.Paths, token);
-        if (!result.Success || !AdbClient.Lines(result.Output).Contains("Success"))
+        AdbResult result;
+        try
+        {
+            result = await pinned.InstallPackageSetAsync(selected.Id, confirmed.Target.UserId, staged.Paths, token);
+        }
+        catch (TimeoutException)
+        {
+            throw new InvalidOperationException("Время установки истекло. Android мог завершить операцию. Проверьте версию вручную перед повтором.");
+        }
+        if (!InstallationSucceeded(result))
             throw new InvalidOperationException(InstallError(result.Output + "\n" + result.Error));
         if (await new AndroidPackageDevice(pinned).IdentifyAsync(selected.Id, token) != confirmed.Target ||
+            await ReadInstanceHashAsync(pinned, selected.Id, confirmed.Target.UserId, token) != confirmed.InstanceHash ||
             await InstalledVersion(pinned, selected.Id, confirmed.Target.UserId, confirmed.Package, token) != confirmed.Version)
             throw new InvalidOperationException("Android принял установку, но результат не подтверждён. Обновите список приложений.");
         if (confirmed.PartCount > 1)
@@ -168,6 +179,7 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
     {
         var device = new AndroidPackageDevice(pinned);
         var identity = await device.IdentifyAsync(id, token);
+        var instance = await ReadInstanceHashAsync(pinned, id, identity.UserId, token);
         var sdk = AndroidCapabilities.ParseNumber(await Read(pinned, id, token, "getprop", "ro.build.version.sdk"), 1)
             ?? throw new InvalidOperationException("Уровень API Android неизвестен.");
         var abiList = await Read(pinned, id, token, "getprop", "ro.product.cpu.abilist");
@@ -187,18 +199,47 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
         var storage = (await pinned.ReadAsync(id, token, "df", "-k", "/data")) is { Success: true } df ? df.Output : "";
         var free = AndroidCapabilities.HasKiBStorage(storage) ? PerformanceSampler.ParseStorage(storage) :
             AndroidCapabilities.ParseAvailableStorage(await Read(pinned, id, token, "stat", "-f", "-c", "%a:%S", "/data"));
-        if (free is null || free * 1048576 < staged.Bytes * 2 + 64 * 1048576)
-            throw new InvalidOperationException("Недостаточно места или Android не подтвердил свободное место на /data.");
-        if (await device.IdentifyAsync(id, token) != identity) throw new InvalidOperationException("Идентичность ТВ изменилась.");
+        RequireFreeSpace(free, staged.Bytes);
+        if (await device.IdentifyAsync(id, token) != identity ||
+            await ReadInstanceHashAsync(pinned, id, identity.UserId, token) != instance)
+            throw new InvalidOperationException("Идентичность ТВ изменилась.");
         var plan = new AndroidAppPlan(staged.Source, staged.Sha256, apk.Package, apk.Version, manifests.Max(m => m.MinSdk), abi,
             string.Join(", ", apk.Signers), staged.Paths.Count, staged.Bytes, installed, identity, id, transportId, sdk)
         {
             LaunchMode = manifests.Any(part => part.LaunchMode == "leanback") ? "leanback" :
                 manifests.Any(part => part.LaunchMode == "mobile") ? "mobile" : "unknown",
-            NativeAbis = string.Join(",", manifests.SelectMany(part => part.Abis).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            NativeAbis = string.Join(",", manifests.SelectMany(part => part.Abis).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)),
+            InstanceHash = instance
         };
         OfficialAndroidApps.ValidateKnownRelease(plan);
         return plan;
+    }
+
+    private static async Task<string?> ReadInstanceHashAsync(AdbClient device, string id, int user, CancellationToken token)
+    {
+        var boot = await device.ReadAsync(id, token, "cat", "/proc/sys/kernel/random/boot_id");
+        var android = await device.ReadAsync(id, token, "settings", "--user", user.ToString(CultureInfo.InvariantCulture),
+            "get", "secure", "android_id");
+        return InstanceHash(boot, android);
+    }
+
+    internal static string? InstanceHash(AdbResult boot, AdbResult android)
+    {
+        var bootId = boot.Success && Guid.TryParseExact(boot.Output.Trim(), "D", out var parsed) && parsed != Guid.Empty
+            ? parsed.ToString("D") : "";
+        var candidate = android.Success ? android.Output.Trim().ToLowerInvariant() : "";
+        var androidId = candidate.Length == 16 && candidate.All(char.IsAsciiHexDigit) && candidate.Any(c => c != '0')
+            ? candidate : "";
+        return bootId.Length + androidId.Length == 0 ? null :
+            Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(bootId + ":" + androidId)));
+    }
+
+    internal static void RequireFreeSpace(double? freeMiB, long bytes)
+    {
+        if (freeMiB is not double free || !double.IsFinite(free))
+            throw new InvalidOperationException("Android не подтвердил свободное место на /data.");
+        if (free * 1048576 < bytes * 2 + 64 * 1048576)
+            throw new InvalidOperationException("Недостаточно места для APK и временных данных установки.");
     }
 
     internal static (ApkManifest Base, string Abi) ValidateSet(IReadOnlyList<ApkManifest> parts, int sdk, string[] deviceAbis)
@@ -245,11 +286,38 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
         return result.Output.Trim();
     }
 
-    internal static string InstallError(string output) =>
-        output.Contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE", StringComparison.Ordinal) ? "Подпись установленного пакета несовместима. Существующее приложение сохранено." :
-        output.Contains("INSTALL_FAILED_MISSING_SPLIT", StringComparison.Ordinal) ? "Android обнаружил отсутствующую обязательную часть APK." :
-        output.Contains("INSTALL_FAILED_INSUFFICIENT_STORAGE", StringComparison.Ordinal) ? "Android сообщил о недостатке места." :
-        output.Contains("INSTALL_FAILED_NO_MATCHING_ABIS", StringComparison.Ordinal) ? "Android не нашёл подходящий ABI." :
-        output.Contains("INSTALL_FAILED_OLDER_SDK", StringComparison.Ordinal) ? "Для APK нужна более новая версия Android." :
-        "Package Manager отклонил или не подтвердил установку. Проверьте APK и его состояние на ТВ.";
+    internal static bool InstallationSucceeded(AdbResult result) =>
+        result.Success && AdbClient.Lines(result.Output).Contains("Success") &&
+        !Regex.IsMatch(result.Output + "\n" + result.Error, @"(?im)^\s*(?:adb:|error:|failure\[)|\bINSTALL_(?:FAILED|PARSE_FAILED)_");
+
+    internal static string InstallFailureKind(string output)
+    {
+        var codes = Regex.Matches(output, @"\bINSTALL_(?:FAILED|PARSE_FAILED)_[A-Z_]+\b")
+            .Select(match => match.Value).Distinct(StringComparer.Ordinal).ToArray();
+        return codes is [var code] ? code switch
+        {
+            "INSTALL_FAILED_UPDATE_INCOMPATIBLE" => "signature_conflict",
+            "INSTALL_FAILED_MISSING_SPLIT" => "missing_split",
+            "INSTALL_FAILED_INSUFFICIENT_STORAGE" => "insufficient_storage",
+            "INSTALL_FAILED_NO_MATCHING_ABIS" => "abi_mismatch",
+            "INSTALL_FAILED_OLDER_SDK" => "sdk_too_low",
+            "INSTALL_FAILED_VERSION_DOWNGRADE" => "version_downgrade",
+            "INSTALL_FAILED_USER_RESTRICTED" => "blocked_by_policy",
+            "INSTALL_PARSE_FAILED_NO_CERTIFICATES" => "invalid_signature",
+            _ => "unconfirmed"
+        } : "unconfirmed";
+    }
+
+    internal static string InstallError(string output) => InstallFailureKind(output) switch
+    {
+        "signature_conflict" => "Подпись установленного пакета несовместима. Существующее приложение сохранено.",
+        "missing_split" => "Android обнаружил отсутствующую обязательную часть APK.",
+        "insufficient_storage" => "Android сообщил о недостатке места.",
+        "abi_mismatch" => "Android не нашёл подходящий ABI.",
+        "sdk_too_low" => "Для APK нужна более новая версия Android.",
+        "version_downgrade" => "Android отклонил понижение версии приложения.",
+        "blocked_by_policy" => "Установка запрещена настройками пользователя или политикой Android.",
+        "invalid_signature" => "Android не смог подтвердить подпись APK.",
+        _ => "Package Manager отклонил или не подтвердил установку. Проверьте APK и его состояние на ТВ."
+    };
 }
