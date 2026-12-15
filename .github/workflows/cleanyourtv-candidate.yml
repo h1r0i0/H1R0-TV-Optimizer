@@ -1,0 +1,44 @@
+name: CleanYourTV candidate APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [chatgpt/launcher-home-fix]
+    paths: ['.github/workflows/cleanyourtv-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Gathin23/cleanyourtv
+          ref: 30b33f18004ff56db85a6c015cdfa75e6cf711fd
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build unmodified upstream candidate
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          cd launcher
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --console=plain
+      - name: Inspect and package APK
+        run: |
+          mkdir -p candidate
+          cp launcher/app/build/outputs/apk/release/app-release.apk candidate/CleanYourTV.apk
+          cp LICENSE candidate/LICENSE.txt
+          cp launcher/FONT-LICENSE-OFL.txt candidate/FONT-LICENSE-OFL.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs candidate/CleanYourTV.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/CleanYourTV.apk | head -n 25
+          printf '%s\n' 30b33f18004ff56db85a6c015cdfa75e6cf711fd > candidate/UPSTREAM_SHA.txt
+          cd candidate
+          sha256sum CleanYourTV.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanYourTV-candidate
+          path: candidate/
+          retention-days: 1
