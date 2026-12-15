@@ -182,7 +182,7 @@ public final class HomeActivity extends Activity {
         content.addView(title);
 
         LinearLayout toolbar = new LinearLayout(this);
-        Button settings = action("Настройки", () -> launch(new Intent(Settings.ACTION_SETTINGS)));
+        Button settings = action("Настройки", () -> tvSettings(0, -1));
         toolbar.addView(settings, weighted());
         toolbar.addView(action("Загрузки", () -> launch(new Intent(this, DownloadsActivity.class))), weighted());
         toolbar.addView(action("Центр управления", this::controlCenter), weighted());
@@ -355,7 +355,7 @@ public final class HomeActivity extends Activity {
         });
         controlAction(body, dialog, "Загрузки", () -> launch(new Intent(this, DownloadsActivity.class)));
         controlAction(body, dialog, "Сеть и системные настройки", () -> launch(new Intent(Settings.ACTION_SETTINGS)));
-        controlAction(body, dialog, "Настройки приложений", this::launcherMenu);
+        controlAction(body, dialog, "Настройки H1R0", () -> tvSettings(1, -1));
         controlAction(body, dialog, "Закрыть", () -> {});
         dialog.setContentView(scroll);
         dialog.show();
@@ -485,7 +485,7 @@ public final class HomeActivity extends Activity {
         }
         final ImageView selectedPreview = previewView;
         tile.setOnFocusChangeListener((v, focused) -> {
-            paintTile(tile, focused, artwork && !suppressArtwork);
+            paintTile(tile, focused, !suppressArtwork && preferences.getBoolean("focusAnimation", artwork));
             if (focused && shelfTitle != null && shelfDetail != null) {
                 selectedApp = entry.key;
                 shelfTitle.setText(entry.label);
@@ -617,35 +617,226 @@ public final class HomeActivity extends Activity {
             }).show();
     }
 
-    private void appearance() {
-        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle("Оформление").setItems(
-            new String[] { "Фиолетовая тема", "Синяя тема", "Выбрать обои", "Убрать обои",
-                "Экономный режим (без обоев и иконок)", "Включить обои (расход ОЗУ выше)", "Включить иконки приложений", "Светлая тема" }, (dialog, index) -> {
-                if (index < 2) preferences.edit().putBoolean("blue", index == 1).putBoolean("light", false).apply();
-                else if (index == 7) preferences.edit().putBoolean("light", true).apply();
-                else if (index == 2) {
-                    try {
-                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                            .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), WALLPAPER);
-                    } catch (android.content.ActivityNotFoundException ex) { message("Выбор файлов недоступен на этом ТВ."); }
-                } else if (index == 3) {
-                    File file = new File(getFilesDir(), "wallpaper.jpg");
-                    if (file.isFile() && !file.delete()) message("Не удалось удалить обои.");
-                    preferences.edit().putBoolean("wallpaperEnabled", false).apply();
-                } else if (index == 4) {
-                    preferences.edit().putBoolean("wallpaperEnabled", false).putBoolean("artworkEnabled", false).apply();
-                } else if (index == 6) {
-                    ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-                    if (suppressArtwork || manager == null || manager.isLowRamDevice() || manager.getMemoryClass() < 128)
-                        message("Иконки недоступны: недостаточный бюджет памяти.");
-                    else preferences.edit().putBoolean("artworkEnabled", true).apply();
-                } else if (!suppressWallpaper) {
-                    preferences.edit().putBoolean("wallpaperEnabled", true).apply();
-                } else {
-                    message("Обои временно отключены из-за нехватки памяти.");
-                }
+    private void appearance() { tvSettings(0, -1); }
+
+    // Only the active settings category is inflated. A normal Android Dialog
+    // provides modal focus and BACK handling without a new process or WebView.
+    private void tvSettings(int initialCategory, int initialRow) {
+        new TvSettings(initialCategory, initialRow).show();
+    }
+
+    private final class TvSettings {
+        final Dialog dialog = new Dialog(HomeActivity.this);
+        final LinearLayout categories = new LinearLayout(HomeActivity.this);
+        final LinearLayout details = new LinearLayout(HomeActivity.this);
+        final ScrollView detailScroll = new ScrollView(HomeActivity.this);
+        final List<Button> categoryButtons = new ArrayList<>();
+        final List<Button> detailButtons = new ArrayList<>();
+        final String[] titles = {"Оформление", "Главный экран", "Экономия памяти", "Приложения", "Система"};
+        int category;
+        final int initialRow;
+
+        TvSettings(int category, int initialRow) {
+            this.category = Math.max(0, Math.min(titles.length - 1, category));
+            this.initialRow = initialRow;
+        }
+
+        void show() {
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout root = new LinearLayout(HomeActivity.this);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(dp(36), dp(24), dp(36), dp(20));
+            root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                light ? new int[] {0xfff0edf5, 0xffd9dce6, 0xffc7c9d6} :
+                    new int[] {0xff272438, 0xff191b25, 0xff101016}));
+            TextView brand = text("H1R0", 18);
+            root.addView(brand);
+            TextView title = text("Настройки", 32);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            root.addView(title);
+            LinearLayout columns = new LinearLayout(HomeActivity.this);
+            root.addView(columns, new LinearLayout.LayoutParams(-1, 0, 1));
+            ScrollView categoryScroll = new ScrollView(HomeActivity.this);
+            categoryScroll.setFillViewport(true);
+            categoryScroll.setVerticalScrollBarEnabled(false);
+            categories.setOrientation(LinearLayout.VERTICAL);
+            categories.setPadding(dp(10), dp(10), dp(10), dp(10));
+            categories.setBackground(settingsSurface());
+            categoryScroll.addView(categories);
+            LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -1, 32);
+            left.topMargin = dp(12);
+            left.rightMargin = dp(12);
+            columns.addView(categoryScroll, left);
+            detailScroll.setFillViewport(true);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.setPadding(dp(14), dp(12), dp(14), dp(12));
+            details.setBackground(settingsSurface());
+            detailScroll.addView(details);
+            LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -1, 68);
+            right.topMargin = dp(12);
+            columns.addView(detailScroll, right);
+            for (int i = 0; i < titles.length; i++) {
+                final int index = i;
+                Button b = settingsButton(titles[i], () -> select(index));
+                categories.addView(b, settingsRow());
+                categoryButtons.add(b);
+            }
+            TextView hint = text("← → — разделы и параметры    ·    OK — выбрать    ·    Назад — главный экран", 14);
+            hint.setTextColor(light ? 0xff555362 : 0xffc7c5d0);
+            hint.setPadding(0, dp(12), 0, 0);
+            root.addView(hint);
+            dialog.setContentView(root);
+            select(category);
+            dialog.show();
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                window.setLayout(-1, -1);
+            }
+            if (initialRow >= 0 && initialRow < detailButtons.size())
+                detailButtons.get(initialRow).requestFocus();
+            else categoryButtons.get(category).requestFocus();
+        }
+
+        void select(int value) {
+            category = value;
+            details.removeAllViews();
+            detailButtons.clear();
+            TextView heading = text(titles[value], 24);
+            heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            heading.setPadding(dp(8), 0, 0, dp(8));
+            details.addView(heading);
+            boolean artwork = artworkEnabled();
+            File wallpaper = new File(getFilesDir(), "wallpaper.jpg");
+            boolean background = preferences.getBoolean("wallpaperEnabled", false) && !suppressWallpaper && wallpaper.isFile();
+            switch (value) {
+                case 0:
+                    change("Тема   ·   " + (light ? "Светлая" : "Тёмная"),
+                        () -> preferences.edit().putBoolean("light", !light).apply());
+                    change("Цвет тёмного фона   ·   " + (preferences.getBoolean("blue", false) ? "Синий" : "Фиолетовый"),
+                        () -> preferences.edit().putBoolean("blue", !preferences.getBoolean("blue", false)).putBoolean("light", false).apply());
+                    leave("Выбрать обои", HomeActivity.this::chooseWallpaper);
+                    change("Обои   ·   " + (background ? "Включены" : "Выключены"), () -> {
+                        if (suppressWallpaper || !wallpaper.isFile()) message("Сначала выберите обои. При нехватке памяти они отключаются.");
+                        else preferences.edit().putBoolean("wallpaperEnabled", !background).apply();
+                    });
+                    change("Удалить сохранённые обои", () -> {
+                        if (wallpaper.isFile() && !wallpaper.delete()) message("Не удалось удалить обои.");
+                        preferences.edit().putBoolean("wallpaperEnabled", false).apply();
+                    });
+                    break;
+                case 1:
+                    change("Сортировка   ·   " + (preferences.getBoolean("manualOrder", false) ? "Мой порядок" :
+                        preferences.getBoolean("recents", false) ? "Последние запуски" : "По названию"), () -> {
+                        boolean manual = preferences.getBoolean("manualOrder", false);
+                        boolean recent = preferences.getBoolean("recents", false);
+                        preferences.edit().putBoolean("manualOrder", !manual && recent)
+                            .putBoolean("recents", !manual && !recent).apply();
+                    });
+                    change("Скрытые приложения   ·   " + (showHidden ? "Показаны" : "Скрыты"), () -> {
+                        showHidden = !showHidden; selectedApp = null; page = 0;
+                    });
+                    change("Анимация фокуса   ·   " + (preferences.getBoolean("focusAnimation", artwork) ? "Включена" : "Выключена"),
+                        () -> preferences.edit().putBoolean("focusAnimation", !preferences.getBoolean("focusAnimation", artwork)).apply());
+                    note("Удерживайте OK на плитке, чтобы изменить избранное, скрыть или переместить приложение.");
+                    break;
+                case 2:
+                    change("Экономный режим   ·   " + (!artwork && !background ? "Активен" : "Выключен"), () ->
+                        preferences.edit().putBoolean("artworkEnabled", false).putBoolean("wallpaperEnabled", false)
+                            .putBoolean("focusAnimation", false).apply());
+                    change("Иконки и баннеры   ·   " + (artwork ? "Включены" : "Выключены"), () -> {
+                        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                        if (!artwork && (suppressArtwork || manager == null || manager.isLowRamDevice() || manager.getMemoryClass() < 128))
+                            message("Иконки недоступны: недостаточный бюджет памяти.");
+                        else preferences.edit().putBoolean("artworkEnabled", !artwork).apply();
+                    });
+                    note("При нехватке памяти изображения отключаются. Это не изменяет настройки Android или установленные приложения.");
+                    break;
+                case 3:
+                    leave("Приложения и загрузки", () -> launch(new Intent(HomeActivity.this, DownloadsActivity.class)));
+                    leave("Настройки приложений Android", () -> launch(new Intent(Settings.ACTION_APPLICATION_SETTINGS)));
+                    note("Google Play и установка локальных APK доступны через раздел загрузок.");
+                    break;
+                default:
+                    leave("Сеть Wi-Fi", () -> launch(new Intent(Settings.ACTION_WIFI_SETTINGS)));
+                    leave("Системные настройки Android", () -> launch(new Intent(Settings.ACTION_SETTINGS)));
+                    note("Системные разрешения, подключение и обновления остаются под управлением Android.");
+            }
+            leave("Вернуться на главный экран", () -> {});
+            for (int i = 0; i < categoryButtons.size(); i++) {
+                Button b = categoryButtons.get(i);
+                b.setSelected(i == category);
+                paint(b, b.hasFocus());
+                b.setNextFocusUpId(categoryButtons.get(Math.max(0, i - 1)).getId());
+                b.setNextFocusDownId(categoryButtons.get(Math.min(categoryButtons.size() - 1, i + 1)).getId());
+                b.setNextFocusRightId(detailButtons.get(0).getId());
+            }
+            for (int i = 0; i < detailButtons.size(); i++) {
+                Button b = detailButtons.get(i);
+                b.setNextFocusLeftId(categoryButtons.get(category).getId());
+                b.setNextFocusUpId(detailButtons.get(Math.max(0, i - 1)).getId());
+                b.setNextFocusDownId(detailButtons.get(Math.min(detailButtons.size() - 1, i + 1)).getId());
+            }
+            detailScroll.scrollTo(0, 0);
+        }
+
+        void note(String value) {
+            TextView t = text(value, 15);
+            t.setPadding(dp(8), dp(10), dp(8), dp(6));
+            details.addView(t);
+        }
+
+        void change(String label, Runnable execute) {
+            int row = detailButtons.size();
+            add(label, () -> {
+                dialog.dismiss();
+                execute.run();
                 render();
-            }).show();
+                tvSettings(category, row);
+            });
+        }
+
+        void leave(String label, Runnable execute) {
+            add(label, () -> { dialog.dismiss(); execute.run(); });
+        }
+
+        void add(String label, Runnable execute) {
+            Button b = settingsButton(label, execute);
+            detailButtons.add(b);
+            details.addView(b, settingsRow());
+        }
+    }
+
+    private GradientDrawable settingsSurface() {
+        GradientDrawable surface = new GradientDrawable();
+        surface.setCornerRadius(dp(22));
+        surface.setColor(light ? 0x68ffffff : 0x20ffffff);
+        surface.setStroke(dp(1), light ? 0x33716d80 : 0x30ffffff);
+        return surface;
+    }
+
+    private Button settingsButton(String label, Runnable execute) {
+        Button b = action(label, execute);
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        b.setTextSize(17);
+        b.setMinHeight(dp(48));
+        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        return b;
+    }
+
+    private LinearLayout.LayoutParams settingsRow() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dp(8);
+        return p;
+    }
+
+    private void chooseWallpaper() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), WALLPAPER);
+        } catch (android.content.ActivityNotFoundException | SecurityException ex) {
+            message("Выбор файлов недоступен на этом ТВ.");
+        }
     }
 
     private int wallpaperEdge() {
@@ -732,7 +923,8 @@ public final class HomeActivity extends Activity {
     private void paint(Button button, boolean focused) {
         GradientDrawable surface = new GradientDrawable();
         surface.setCornerRadius(dp(18));
-        surface.setColor(light ? (focused ? 0xffc9c4da : 0x68ffffff) : (focused ? 0xff555162 : 0x28ffffff));
+        surface.setColor(light ? (focused ? 0xffc9c4da : button.isSelected() ? 0xffe1dceb : 0x68ffffff) :
+            (focused ? 0xff555162 : button.isSelected() ? 0xff40384e : 0x28ffffff));
         surface.setStroke(dp(1), focused ? (light ? 0xff635a7b : 0xffe8e4f2) : (light ? 0x33716d80 : 0x30ffffff));
         button.setBackground(surface);
     }
