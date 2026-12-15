@@ -14,6 +14,10 @@ on:
         description: With apps enabled, install and open official ByeByeDPI without enabling VPN
         type: boolean
         default: false
+      happ:
+        description: With apps enabled, install and open official Happ on the Google TV image with ARM translation
+        type: boolean
+        default: false
       expanded:
         description: Run additional Android TV images between the baseline versions
         type: boolean
@@ -39,12 +43,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.apps && '[{"image":"android-36;android-tv;x86_64","apps":true}]' || inputs.legacy && '[{"image":"android-21;android-tv;x86"},{"image":"android-23;android-tv;x86"},{"image":"android-25;android-tv;x86"}]' || inputs.expanded && '[{"image":"android-29;android-tv;x86"},{"image":"android-30;google-tv;x86"},{"image":"android-33;android-tv;x86"},{"image":"android-34;google-tv;x86"}]' || '[{"image":"android-26;android-tv;x86"},{"image":"android-28;android-tv;x86"},{"image":"android-31;android-tv;x86"},{"image":"android-36;google-tv;x86_64"},{"image":"android-36;android-tv;x86_64","apps":true}]') }}
+        include: ${{ fromJSON((inputs.apps && inputs.happ) && '[{"image":"android-36;google-tv;x86_64","apps":true}]' || inputs.apps && '[{"image":"android-36;android-tv;x86_64","apps":true}]' || inputs.legacy && '[{"image":"android-21;android-tv;x86"},{"image":"android-23;android-tv;x86"},{"image":"android-25;android-tv;x86"}]' || inputs.expanded && '[{"image":"android-29;android-tv;x86"},{"image":"android-30;google-tv;x86"},{"image":"android-33;android-tv;x86"},{"image":"android-34;google-tv;x86"}]' || '[{"image":"android-26;android-tv;x86"},{"image":"android-28;android-tv;x86"},{"image":"android-31;android-tv;x86"},{"image":"android-36;google-tv;x86_64"},{"image":"android-36;android-tv;x86_64","apps":true}]') }}
     env:
       H1R0_TV_IMAGE: ${{ matrix.image }}
       H1R0_CAPABILITY_PROBE: '1'
       H1R0_APP_PLATFORM_PROBE: ${{ matrix.apps && '1' || '0' }}
       H1R0_OFFICIAL_DPI_PROBE: ${{ inputs.apps && inputs.dpi && '1' || '0' }}
+      H1R0_OFFICIAL_HAPP_PROBE: ${{ inputs.apps && inputs.happ && '1' || '0' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5

@@ -42,6 +42,18 @@ if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, v
             await OfficialAndroidApps.OpenByeByeDpiAsync(client, selected, token);
             Console.WriteLine("PASS Android TV: official ByeByeDPI verified, installed and opened; VPN activation was not requested.");
         }
+        if (Environment.GetEnvironmentVariable("H1R0_OFFICIAL_HAPP_PROBE") == "1")
+        {
+            var happPath = Path.Combine(folder.FullName, "Happ.apk");
+            await OfficialAndroidApps.DownloadHappAsync(happPath, token);
+            var happ = await manager.PrepareAsync(selected, happPath, token);
+            Check(happ.Package == OfficialAndroidApps.HappPackage && happ.Sha256 == OfficialAndroidApps.HappSha256 &&
+                happ.Abi == "arm64-v8a");
+            OfficialAndroidApps.ValidateKnownRelease(happ);
+            await manager.InstallAsync(selected, happ, token);
+            await OfficialAndroidApps.OpenHappAsync(client, selected, token);
+            Console.WriteLine("PASS Google TV: original Happ on ARM translation verified, installed and opened; VPN activation was not requested.");
+        }
     }
     finally { folder.Delete(true); }
     return 0;
