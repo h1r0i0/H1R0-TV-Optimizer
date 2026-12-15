@@ -38,8 +38,11 @@ if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
         echo "577516819c8b5fae680f049d39014ff1ba4af870b687cab10595783e6f22d33e  $tools_root/tools.zip" | sha256sum --check
         unzip -q "$tools_root/tools.zip" -d "$tools_root"
         emulator="$tools_root/tools/emulator"
-        # Classic software display rejects the full 1080p TV skin without GPU emulation.
-        emulator_args=(-engine classic -gpu off -skin 720x480 -kernel "$image_dir/kernel-qemu")
+        # Set the actual virtual panel dimensions as well as the window skin.
+        config="$ANDROID_AVD_HOME/$name.avd/config.ini"
+        sed -i -E '/^hw\.lcd\.(width|height)\s*=/d' "$config"
+        printf '\nhw.lcd.width=720\nhw.lcd.height=480\n' >> "$config"
+        emulator_args=(-engine classic -gpu swiftshader -skin 720x480 -kernel "$image_dir/kernel-qemu")
     fi
 fi
 "$emulator" -avd "$name" -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim \
@@ -92,9 +95,21 @@ while (( SECONDS < deadline )); do
                     "$build_tools/apksigner" sign --ks "$app_fixture/fixture.keystore" --ks-pass pass:changeit \
                         --out "$app_fixture/fixture-$version.apk" "$app_fixture/unsigned.apk"
                 done
+                cat > "$app_fixture/AndroidManifest.xml" <<'EOF'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.h1r0.tv.fixture" split="ci_feature" android:isFeatureSplit="true" android:versionCode="2">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <application android:hasCode="false" />
+</manifest>
+EOF
+                "$build_tools/aapt2" link -I "$sdk/platforms/android-36/android.jar" \
+                    --manifest "$app_fixture/AndroidManifest.xml" -o "$app_fixture/unsigned-split.apk"
+                "$build_tools/apksigner" sign --ks "$app_fixture/fixture.keystore" --ks-pass pass:changeit \
+                    --out "$app_fixture/feature.apk" "$app_fixture/unsigned-split.apk"
+                (cd "$app_fixture" && zip -q update.apks fixture-2.apk feature.apk)
                 dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-app-platform \
                     "$adb" "$serial" "$build_tools/aapt2" "$(readlink -f "$(command -v java)")" "$build_tools/lib/apksigner.jar" \
-                    "$app_fixture/fixture-1.apk" "$app_fixture/fixture-2.apk"
+                    "$app_fixture/fixture-1.apk" "$app_fixture/update.apks"
                 exit 0
             fi
             if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then

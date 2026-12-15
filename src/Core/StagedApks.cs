@@ -30,6 +30,9 @@ internal sealed class StagedApks(string source, string directory) : IDisposable
                 await staged.CopyAsync(input, temp, input.Length, token);
             else
             {
+                if (!await OtaInspector.HasBoundedDirectoryAsync(input, token))
+                    throw new InvalidDataException("Каталог APKS не прошёл проверку размеров.");
+                input.Position = 0;
                 using var archive = new ZipArchive(input, ZipArchiveMode.Read);
                 var entries = archive.Entries.Where(x => x.Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (archive.Entries.Count > 512 || entries.Length is < 1 or > 32 ||

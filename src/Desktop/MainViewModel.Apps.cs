@@ -11,7 +11,7 @@ public sealed partial class MainViewModel
     private AndroidApkTools? apkTools;
     private AndroidAppPlan? appPlan;
     private string? downloadedHapp;
-    private ICommand? inspectApp, installApp, downloadHapp, openHapp, vpnHelp;
+    private ICommand? inspectApp, installApp, downloadHapp, openHapp, vpnHelp, openVpnSettings;
     private string appManagerReport = "Выберите локальный APK или APKS. Для проверки нужны Android SDK Build Tools и JDK.";
 
     public string AppManagerReport { get => appManagerReport; private set => Set(ref appManagerReport, value); }
@@ -74,6 +74,12 @@ public sealed partial class MainViewModel
         Process.Start(new ProcessStartInfo(OfficialAndroidApps.HappHelp) { UseShellExecute = true });
         return Task.CompletedTask;
     }), _ => active is null);
+
+    public ICommand OpenVpnSettings => openVpnSettings ??= new ActionCommand(_ => RunAsync(async token =>
+    {
+        await OfficialAndroidApps.OpenVpnSettingsAsync(adb!, SelectedDevice!, token);
+        Status = "Открыты штатные настройки VPN на ТВ.";
+    }), _ => ReadyForChange);
 
     private static AndroidApkTools? ChooseApkTools()
     {

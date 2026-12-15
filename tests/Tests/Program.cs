@@ -15,9 +15,13 @@ if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, v
         Check(initial.InstalledVersion is null && initial.Version == 1);
         await manager.InstallAsync(selected, initial, token);
         var update = await manager.PrepareAsync(selected, appUpdate, token);
-        Check(update.InstalledVersion == 1 && update.Version == 2 && update.Signers == initial.Signers);
+        Check(update.InstalledVersion == 1 && update.Version == 2 && update.Signers == initial.Signers && update.PartCount == 2);
         await manager.InstallAsync(selected, update, token);
-        Console.WriteLine("PASS Android TV: SDK verification, actual installation and signed in-place update.");
+        var (pinned, _) = await client.PinAsync(appSerial, token);
+        var paths = await pinned.ReadAsync(appSerial, token, "pm", "path", "--user",
+            update.Target.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture), update.Package);
+        Check(paths.Success && AdbClient.Lines(paths.Output).Count(x => x.StartsWith("package:")) == 2);
+        Console.WriteLine("PASS Android TV: SDK verification, actual installation and signed split update.");
     }
     finally { folder.Delete(true); }
     return 0;
@@ -312,7 +316,7 @@ var cases = new (string Name, Func<Task> Run)[]
 };
 
 cases = cases.Concat(OptimizationTests.Cases).Concat(FirmwareProfileTests.Cases).Concat(DnsFilteringTests.Cases)
-    .Concat(AiDiagnosticTests.Cases).Concat(AndroidCapabilityTests.Cases).Concat(AndroidAppManagerTests.Cases).ToArray();
+    .Concat(AiDiagnosticTests.Cases).Concat(AndroidCapabilityTests.Cases).Concat(AndroidAppManagerTests.Cases).Concat(AndroidPlatformPolicyTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var (name, run) in cases)

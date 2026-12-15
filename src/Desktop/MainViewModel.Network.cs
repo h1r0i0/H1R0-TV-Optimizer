@@ -10,7 +10,21 @@ public sealed partial class MainViewModel
     private ICommand? prepareDns;
     private ICommand? applyDns;
     private ICommand? restoreDns;
+    private ICommand? measureNetworkStability;
     private DnsPlan? dnsPlan;
+
+    public ICommand MeasureNetworkStability => measureNetworkStability ??= new ActionCommand(_ => RunAsync(async token =>
+    {
+        var target = SelectedDevice!;
+        var result = await new NetworkDiagnostics(adb!).MeasureStabilityAsync(target, token);
+        if (SelectedDevice != target) return;
+        NetworkSections = [
+            new("Пять наблюдений сети Android", $"Интернет подтверждён: {result.Validated}; не подтверждён: {result.Unvalidated}; неизвестно: {result.Unknown}."),
+            new("VPN в транспорте сети по умолчанию", $"Наблюдался: {result.DefaultVpn}/5; тип транспорта неизвестен: {result.DefaultVpnUnknown}/5."),
+            new("Переключение VPN", "Отключите текущий клиент на ТВ, затем запустите другой и подтвердите запрос Android. Всегда включённый VPN и блокировку трафика меняйте только через настройки Android.")
+        ];
+        Status = "Сетевые наблюдения завершены.";
+    }), _ => ReadyForChange);
 
     public string DnsPreview => dnsPlan is null ? "Эксперимент доступен для Android TV Emulator API 36." :
         $"Исходный режим: {dnsPlan.Original.Mode ?? "по умолчанию"} · провайдер: {dnsPlan.Original.Host ?? "не задан"}\n" +

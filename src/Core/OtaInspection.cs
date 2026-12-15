@@ -7,7 +7,11 @@ namespace H1R0.TV;
 
 public sealed record OtaInspection(string Sha256, bool? ChecksumMatches, string? OtaType, string? TargetBuild,
     bool? DeviceMatches, bool? BuildMatches, bool? IncrementalMatches, string? MetadataStatus = null);
-public sealed record OtaTarget(TvIdentity Identity, string? HardwareRevision, string? Device, string? Incremental);
+public sealed record OtaTarget(TvIdentity Identity, string? HardwareRevision, string? Device, string? Incremental)
+{
+    public string? Board { get; init; }
+    public string? Region { get; init; }
+}
 
 public static class OtaInspector
 {
@@ -16,21 +20,25 @@ public static class OtaInspector
 
     public static async Task<OtaTarget> ReadTargetAsync(AdbClient adb, string id, CancellationToken token)
     {
+        var (pinned, transportId) = await adb.PinAsync(id, token);
         async Task<string?> Property(string key)
         {
-            var response = await adb.ReadAsync(id, token, "getprop", key);
+            var response = await pinned.ReadAsync(id, token, "getprop", key);
             var value = response.Output.Trim();
             return response.Success && value.Length is > 0 and <= 512 && !value.Any(char.IsControl) ? value : null;
         }
 
-        var android = new AndroidPackageDevice(adb);
+        var android = new AndroidPackageDevice(pinned);
         var identity = await android.IdentifyAsync(id, token);
         var revision = await android.HardwareRevisionAsync(id, token);
         var device = await Property("ro.product.device");
         var incremental = await Property("ro.build.version.incremental");
-        if (await android.IdentifyAsync(id, token) != identity)
+        var board = await Property("ro.product.board");
+        var region = await Property("ro.miui.region") ?? await Property("ro.boot.hwc");
+        var (_, finalId) = await adb.PinAsync(id, token);
+        if (transportId != finalId || await android.IdentifyAsync(id, token) != identity)
             throw new InvalidOperationException("Устройство или прошивка изменились во время чтения.");
-        return new(identity, revision, device, incremental);
+        return new(identity, revision, device, incremental) { Board = board, Region = region };
     }
 
     public static Uri? SupportPage(TvIdentity identity)
@@ -43,6 +51,7 @@ public static class OtaInspector
             ("SONY", "KD-55XH9096") => "https://www.sony.co.uk/electronics/support/lcd-tvs-android-xh90xx_x90xxh_x91xxh_xh92xx-series/kd-55xh9096",
             ("SONY", "KD-65XH9296") => "https://www.sony.co.uk/electronics/support/lcd-tvs-android-xh90xx_x90xxh_x91xxh_xh92xx-series/kd-65xh9296",
             ("SONY", "XBR-65X900H") => "https://www.sony.com/electronics/support/product/XBR-65X900H/downloads",
+            ("XIAOMI", "MDZ-22-AB" or "MIBOX4") => "https://www.mi.com/global/mi-box-s/",
             _ => null
         };
         return address is null ? null : new Uri(address);
@@ -87,7 +96,7 @@ public static class OtaInspector
             metadata.GetValueOrDefault("ota-downgrade") == "yes" ? "В метаданных указано понижение версии." : "Текстовый манифест прочитан.");
     }
 
-    private static async Task<bool> HasBoundedDirectoryAsync(FileStream file, CancellationToken token)
+    internal static async Task<bool> HasBoundedDirectoryAsync(FileStream file, CancellationToken token)
     {
         const int endSize = 22;
         var tail = new byte[(int)Math.Min(endSize + ushort.MaxValue, file.Length)];
