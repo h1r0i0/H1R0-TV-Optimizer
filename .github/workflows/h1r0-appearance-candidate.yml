@@ -7,8 +7,8 @@ on:
         type: boolean
         default: false
   push:
-    branches: [chatgpt/launcher-home-fix]
-    paths: ['h1r0-overlay/**', '.github/workflows/h1r0-appearance-candidate.yml']
+    branches: [chatgpt/launcher-home-fix, chatgpt/tv-apk-picker-fix]
+    paths: ['h1r0-overlay/**', 'launcher/src/**', 'launcher/tests/**', '.github/workflows/h1r0-appearance-candidate.yml']
 permissions:
   contents: read
 jobs:
@@ -33,6 +33,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test local APK path policy
+        run: |
+          mkdir -p /tmp/h1r0-policy
+          javac -encoding UTF-8 -d /tmp/h1r0-policy project/launcher/src/org/h1r0/tv/launcher/DownloadPolicy.java project/launcher/tests/DownloadPolicyTest.java
+          java -cp /tmp/h1r0-policy org.h1r0.tv.launcher.DownloadPolicyTest
       - name: Apply H1R0 overlay
         run: |
           cp -r project/h1r0-overlay upstream/

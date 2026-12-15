@@ -8,7 +8,7 @@ public final class DownloadPolicyTest {
         try { action.run(); } catch (IllegalArgumentException expected) { return; }
         throw new AssertionError("Unsafe link or name accepted");
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         java.net.URI url = DownloadPolicy.https("https://example.org/releases/file.apk?token=example");
         check(DownloadPolicy.filename("", url).equals("file.apk"));
         check(DownloadPolicy.filename("Приложение.apk", url).equals("Приложение.apk"));
@@ -32,6 +32,15 @@ public final class DownloadPolicyTest {
         check(DownloadPolicy.progressPercent(1, -1) == -1);
         check(DownloadPolicy.progressPercent(-1, 100) == -1);
         check(DownloadPolicy.progressPercent(Long.MAX_VALUE - 1, Long.MAX_VALUE) == 99);
-        System.out.println("PASS launcher download link, filename and progress policy");
+        java.io.File root = java.nio.file.Files.createTempDirectory("h1-apk-root").toFile();
+        try {
+            check(DownloadPolicy.within(root, "").equals(root.getCanonicalFile()));
+            check(DownloadPolicy.within(root, "sub/file.apk").equals(new java.io.File(root.getCanonicalFile(), "sub/file.apk")));
+            for (String bad : new String[]{"../outside.apk","sub/../../outside.apk","/outside.apk","a//b","a/./b","a\\b","a/"}) {
+                try { DownloadPolicy.within(root,bad); throw new AssertionError("Unsafe path accepted: "+bad); }
+                catch (IllegalArgumentException expected) { }
+            }
+        } finally { root.delete(); }
+        System.out.println("PASS launcher download link, filename, progress and local path policy");
     }
 }

@@ -5,6 +5,7 @@
   <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
   <queries>
     <package android:name="com.android.vending"/>
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent>
@@ -12,6 +13,7 @@
   </queries>
   <application android:label="H1R0 Launcher" android:theme="@android:style/Theme.Material.NoActionBar"
       android:banner="@drawable/banner" android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/banner">
+    <provider android:name=".DownloadsActivity$LocalApkProvider" android:authorities="org.h1r0.tv.launcher.localapk" android:exported="false" android:grantUriPermissions="true"/>
     <activity android:name=".DownloadsActivity" android:exported="false" android:label="Загрузки"/>
     <activity android:name=".HomeActivity" android:exported="true" android:launchMode="singleTask">
       <intent-filter>

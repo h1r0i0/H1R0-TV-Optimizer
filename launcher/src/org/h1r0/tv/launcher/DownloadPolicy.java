@@ -38,6 +38,21 @@ final class DownloadPolicy {
         return Math.min(99, (int) (downloaded * 100.0 / total));
     }
 
+    // Canonical containment; reject traversal, symlinks, and sibling-prefix tricks.
+    static java.io.File within(java.io.File root, String relative) throws java.io.IOException {
+        if (root == null || relative == null || relative.startsWith("/") || relative.indexOf('\\') >= 0)
+            throw new IllegalArgumentException("Invalid path");
+        if (!relative.isEmpty()) for (String part : relative.split("/", -1))
+            if (part.isEmpty() || ".".equals(part) || "..".equals(part)) throw new IllegalArgumentException("Invalid path");
+        java.io.File base = root.getCanonicalFile();
+        java.io.File candidate = new java.io.File(base, relative).getAbsoluteFile();
+        java.io.File canonical = candidate.getCanonicalFile();
+        if (!candidate.equals(canonical) || !(canonical.equals(base) ||
+                canonical.getPath().startsWith(base.getPath() + java.io.File.separator)))
+            throw new IllegalArgumentException("Outside download folder");
+        return canonical;
+    }
+
     static boolean isApk(String name, String mime) {
         return APK.equalsIgnoreCase(mime) ||
             (name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk"));

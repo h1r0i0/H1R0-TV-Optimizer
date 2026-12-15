@@ -32,6 +32,7 @@ import java.util.UUID;
 /** User-initiated downloads. Android owns the transfer and package installation. */
 public final class DownloadsActivity extends Activity {
     private static final int PICK_APK = 8;
+    private static final int READ_APK_STORAGE = 9;
     private static final int ACCENT = 0xffb98dff;
     private DownloadManager manager;
     private LinearLayout history;
@@ -238,11 +239,161 @@ public final class DownloadsActivity extends Activity {
 
     private void pickApk() {
         if (!installationAllowed()) return;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (Build.VERSION.SDK_INT <= 28) {
+            // On TV firmware without DocumentsUI, the local list is available without a third-party picker.
+            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                new AlertDialog.Builder(this).setTitle("Выбор APK")
+                    .setMessage("Для общей папки Download нужно разрешение чтения. Без него доступны загрузки H1R0.")
+                    .setNegativeButton("Только H1R0", (d,w) -> showApkRoots())
+                    .setPositiveButton("Разрешить чтение", (d,w) -> requestPermissions(
+                        new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, READ_APK_STORAGE))
+                    .show();
+            } else showApkRoots();
+            return;
+        }
+        try { startActivityForResult(picker, PICK_APK); }
+        catch (android.content.ActivityNotFoundException | SecurityException ex) { showApkRoots(); }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == READ_APK_STORAGE && !isFinishing()) showApkRoots();
+    }
+
+    private static java.util.LinkedHashMap<String,File> apkRoots(android.content.Context ctx) {
+        java.util.LinkedHashMap<String,File> roots = new java.util.LinkedHashMap<>();
+        File[] app = ctx.getExternalFilesDirs(Environment.DIRECTORY_DOWNLOADS);
+        if (app != null) for (int i = 0; i < app.length; i++) {
+            if (app[i] != null) roots.put("app-" + i, app[i]);
+        }
+        if (Build.VERSION.SDK_INT <= 28 && ctx.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            roots.put("public", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+        }
+        return roots;
+    }
+
+    private void showApkRoots() {
+        java.util.LinkedHashMap<String,File> roots = apkRoots(this);
+        java.util.ArrayList<String> keys = new java.util.ArrayList<>();
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        for (String key : roots.keySet()) {
+            keys.add(key);
+            labels.add("public".equals(key) ? "Общая папка Download" :
+                "app-0".equals(key) ? "Загрузки H1R0" : "Загрузки H1R0 на внешнем накопителе " + key.substring(4));
+        }
+        if (keys.isEmpty()) { notice("Доступных папок нет."); return; }
+        new AlertDialog.Builder(this).setTitle("Установить локальный APK")
+            .setItems(labels.toArray(new String[0]), (d,w) -> showApkFolder(keys.get(w), ""))
+            .setNegativeButton("Отмена", null).show();
+    }
+
+    private void showApkFolder(String key, String relative) {
+        File root = apkRoots(this).get(key);
+        if (root == null) { notice("Накопитель недоступен."); return; }
         try {
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_APK);
-        } catch (RuntimeException ex) { notice("Системный выбор файлов недоступен на этом ТВ."); }
+            File dir = DownloadPolicy.within(root, relative);
+            File[] files = dir.listFiles();
+            if (files == null) { notice("Папка недоступна или накопитель отключён."); return; }
+            java.util.Arrays.sort(files, (a,b) -> {
+                if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                return a.getName().compareToIgnoreCase(b.getName());
+            });
+            java.util.ArrayList<File> items = new java.util.ArrayList<>();
+            java.util.ArrayList<String> names = new java.util.ArrayList<>();
+            int omitted = 0;
+            for (File file : files) {
+                String child = relative.isEmpty() ? file.getName() : relative + "/" + file.getName();
+                try { DownloadPolicy.within(root, child); } catch (java.io.IOException | IllegalArgumentException e) { continue; }
+                if (!file.canRead() || (!file.isDirectory() &&
+                        !(file.isFile() && DownloadPolicy.isApk(file.getName(), null)))) continue;
+                if (items.size() >= 200) { omitted++; continue; }
+                items.add(file);
+                names.add(file.isDirectory() ? "▸ " + file.getName() : file.getName() + "  ·  " + (file.length()/1048576) + " МиБ");
+            }
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(relative.isEmpty() ? "APK в папке Download" : relative)
+                .setNegativeButton("Отмена", null)
+                .setNeutralButton("Назад", (d,w) -> {
+                    int slash = relative.lastIndexOf('/');
+                    if (relative.isEmpty()) showApkRoots();
+                    else showApkFolder(key, slash < 0 ? "" : relative.substring(0, slash));
+                });
+            if (items.isEmpty()) dialog.setMessage("Нет доступных APK или вложенных папок.");
+            else dialog.setItems(names.toArray(new String[0]), (d,w) -> {
+                File file = items.get(w);
+                String child = relative.isEmpty() ? file.getName() : relative + "/" + file.getName();
+                if (file.isDirectory()) showApkFolder(key, child);
+                else confirmLocalApk(key, child, file.getName());
+            });
+            if (omitted > 0) dialog.setTitle("Первые 200 элементов · ещё " + omitted);
+            dialog.show();
+        } catch (java.io.IOException | RuntimeException e) { notice("Не удалось открыть папку."); }
+    }
+
+    private void confirmLocalApk(String key, String relative, String name) {
+        new AlertDialog.Builder(this).setTitle("Установить " + name + "?")
+            .setMessage("Продолжайте только для доверенного APK. Android проверит подпись и запросит подтверждение.")
+            .setNegativeButton("Отмена", (d,w) -> {
+                int slash = relative.lastIndexOf('/');
+                showApkFolder(key, slash < 0 ? "" : relative.substring(0, slash));
+            })
+            .setPositiveButton("Продолжить", (d,w) -> {
+                try {
+                    Uri uri = new Uri.Builder().scheme("content")
+                        .authority(getPackageName() + ".localapk").appendPath(key).appendPath(relative).build();
+                    // Validate the same scope before launching the system installer.
+                    LocalApkProvider.file(this, uri);
+                    install(uri);
+                } catch (java.io.IOException | RuntimeException ex) { notice("APK недоступен."); }
+            }).show();
+    }
+
+    /** Only selected regular APK files in approved download folders can be read.
+     * Not exported; Android grants the installer access to the individual URI. */
+    public static final class LocalApkProvider extends android.content.ContentProvider {
+        @Override public boolean onCreate() { return true; }
+        static File file(android.content.Context context, Uri uri) throws java.io.IOException {
+            java.util.List<String> parts = uri.getPathSegments();
+            if (!"content".equals(uri.getScheme()) || !(context.getPackageName()+".localapk").equals(uri.getAuthority())
+                    || parts.size() != 2 || uri.getQuery() != null || uri.getFragment() != null)
+                throw new java.io.FileNotFoundException("Invalid APK URI");
+            File root = apkRoots(context).get(parts.get(0));
+            if (root == null) throw new java.io.FileNotFoundException("Storage unavailable");
+            File f = DownloadPolicy.within(root, parts.get(1));
+            if (!f.isFile() || !f.canRead() || !DownloadPolicy.isApk(f.getName(), null) || f.length() <= 0)
+                throw new java.io.FileNotFoundException("Not a readable APK");
+            return f;
+        }
+        @Override public String getType(Uri uri) {
+            try { file(getContext(), uri); return DownloadPolicy.APK; }
+            catch (java.io.IOException | IllegalArgumentException e) { return null; }
+        }
+        @Override public android.os.ParcelFileDescriptor openFile(Uri uri, String mode) throws java.io.FileNotFoundException {
+            if (!"r".equals(mode)) throw new java.io.FileNotFoundException("Read only");
+            try { return android.os.ParcelFileDescriptor.open(file(getContext(), uri), android.os.ParcelFileDescriptor.MODE_READ_ONLY); }
+            catch (java.io.IOException | IllegalArgumentException ex) { throw new java.io.FileNotFoundException("APK unavailable"); }
+        }
+        @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) {
+            try {
+                File f = file(getContext(), uri);
+                String[] columns = projection == null ? new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE} : projection;
+                android.database.MatrixCursor cursor = new android.database.MatrixCursor(columns);
+                Object[] values = new Object[columns.length];
+                for (int i=0;i<columns.length;i++) {
+                    if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) values[i]=f.getName();
+                    if (OpenableColumns.SIZE.equals(columns[i])) values[i]=f.length();
+                }
+                cursor.addRow(values); return cursor;
+            } catch (java.io.IOException | IllegalArgumentException e) { return null; }
+        }
+        @Override public Uri insert(Uri uri, android.content.ContentValues values) { throw new UnsupportedOperationException(); }
+        @Override public int update(Uri uri, android.content.ContentValues values, String s, String[] a) { throw new UnsupportedOperationException(); }
+        @Override public int delete(Uri uri, String s, String[] a) { throw new UnsupportedOperationException(); }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
