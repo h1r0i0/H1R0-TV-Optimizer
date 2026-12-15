@@ -30,8 +30,11 @@ emulator="$sdk/emulator/emulator"
 emulator_args=(-gpu swiftshader_indirect -no-metrics)
 if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
     image_dir="$sdk/${image//;/\/}"
-    if [[ ! -f "$image_dir/kernel-ranchu" && ! -f "$image_dir/kernel-ranchu-64" && -f "$image_dir/kernel-qemu" ]]; then
-        # Lollipop TV ships a Goldfish kernel that requires the classic engine.
+    if [[ -f "$image_dir/kernel-qemu" &&
+        ( "$image" == 'system-images;android-23;android-tv;x86' ||
+          ( ! -f "$image_dir/kernel-ranchu" && ! -f "$image_dir/kernel-ranchu-64" ) ) ]]; then
+        # Use the image's original Goldfish kernel. The Ranchu variant of API 23
+        # did not reach Android's boot-ready state on the current backend.
         tools_root=$(mktemp -d)
         curl --fail --silent --show-error --retry 2 --max-time 180 \
             https://dl.google.com/android/repository/tools_r25.2.5-linux.zip -o "$tools_root/tools.zip"
