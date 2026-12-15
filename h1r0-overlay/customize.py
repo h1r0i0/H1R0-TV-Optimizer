@@ -49,7 +49,7 @@ replace(p,"        if (!cfg.clockWallpaper) return;",'''        android.content.
         if (!cfg.clockWallpaper && !"home".equals(mode)) return;''')
 p=root/"res/values/config.xml"
 s=p.read_text(encoding="utf-8")
-values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"30","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"false","ambient_glow":"false","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"100","rows_below_dock":"2","clock_glow":"true","always_show_names":"true"}
+values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"30","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"false","ambient_glow":"false","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"100","rows_below_dock":"1","clock_glow":"true","always_show_names":"true"}
 for k,v in values.items():
     pattern=r'(<(bool|integer|string) name="'+re.escape(k)+r'"[^>]*>)[^<]*(</\2>)'
     s,n=re.subn(pattern,lambda m:m.group(1)+v+m.group(3),s,count=1)
@@ -110,8 +110,8 @@ s=one(s,needle,'''            android:visibility="gone" />
         </LinearLayout>
         <ImageView
             android:id="@+id/h1ShelfBanner"
-            android:layout_width="148dp"
-            android:layout_height="83dp"
+            android:layout_width="124dp"
+            android:layout_height="70dp"
             android:layout_marginStart="12dp"
             android:scaleType="fitCenter"
             android:visibility="gone"
@@ -140,5 +140,5 @@ replace(p,'''        if (!cinematic) return;
         updateHeroMeta(position);''')
 # Allow the new compact artwork to fit, with room for the lower row labels.
 p=j/"AppAdapter.java"
-replace(p,'static final float TITLE_ROOM_DP = 104;','static final float TITLE_ROOM_DP = 128;')
+replace(p,'static final float TITLE_ROOM_DP = 104;','static final float TITLE_ROOM_DP = 110;')
 # The default theme still leaves apps below the dock rather than scrolling them offscreen.
