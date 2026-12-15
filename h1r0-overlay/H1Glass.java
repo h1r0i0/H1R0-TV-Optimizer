@@ -1,6 +1,10 @@
 package com.gathin.tvhome;
 
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.content.Context;
+import android.view.View;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 
@@ -29,5 +33,19 @@ final class H1Glass {
     private static int highlight(int value) {
         return Color.argb(Color.alpha(value), Math.min(255, Color.red(value) + 22),
             Math.min(255, Color.green(value) + 19), Math.min(255, Color.blue(value) + 29));
+    }
+
+    static View toggle(Context context, boolean checked) {
+        return new View(context) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                float height = getHeight(), width = getWidth();
+                float radius = height / 2f, inset = height * 0.13f;
+                paint.setColor(checked ? 0xff986ae1 : 0xff575267);
+                canvas.drawRoundRect(0, 0, width, height, radius, radius, paint);
+                paint.setColor(0xfffaf4ff);
+                canvas.drawCircle(checked ? width - radius : radius, radius, radius - inset, paint);
+            }
+        };
     }
 }

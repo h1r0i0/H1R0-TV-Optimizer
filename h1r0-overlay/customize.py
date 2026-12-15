@@ -156,6 +156,11 @@ replace(p,'heroArt.animate().alpha(heroArtAlpha).setDuration(420).start();',
 p=j/"AppAdapter.java"
 replace(p,'static final float TITLE_ROOM_DP = 104;','static final float TITLE_ROOM_DP = 110;')
 # The default theme still leaves apps below the dock rather than scrolling them offscreen.
+p=j/"DockDecoration.java"
+replace(p,'            rect.inset(-even, -even);',
+    '            rect.inset(-even, -Math.min(even, 13 * density));')
+replace(p,'0x24FFFFFF, 0x0DFFFFFF,',
+    'new int[]{0x62E6DEFF, 0x2BAC90DA, 0x26130D24}, new float[]{0f, .22f, 1f},')
 
 # Own Wi-Fi screen on Android 9; the OS remains responsible for authentication.
 p=root/"AndroidManifest.xml"

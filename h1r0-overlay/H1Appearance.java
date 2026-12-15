@@ -164,7 +164,11 @@ final class H1Appearance {
         item.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         final TextView val=label(value,14,0xFFB9C1D0);val.setMaxLines(2);
         val.setGravity(android.view.Gravity.END);val.setVisibility(value.isEmpty()?View.GONE:View.VISIBLE);
-        item.addView(val,new LinearLayout.LayoutParams(dp(108),-2));
+        if (value.equals(on(true)) || value.equals(on(false))) {
+            View toggle=H1Glass.toggle(host,value.equals(on(true)));
+            toggle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            item.addView(toggle,new LinearLayout.LayoutParams(dp(39),dp(22)));
+        } else item.addView(val,new LinearLayout.LayoutParams(dp(108),-2));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(43));lp.bottomMargin=dp(6);
         left.addView(item,lp);if(first==null)first=item;
         item.setOnFocusChangeListener((v,on)->{
