@@ -2,27 +2,6 @@ from pathlib import Path
 import os, re, shutil
 from xml.dom import minidom
 root=Path("launcher/app/src/main")
-if os.environ.get("H1R0_PREVIEW_ONLY") == "1":
-    manifest = root / "AndroidManifest.xml"
-    xml = minidom.parse(str(manifest))
-    ns = "http://schemas.android.com/apk/res/android"
-    removed = 0
-    for intent in list(xml.getElementsByTagName("intent-filter")):
-        categories = list(intent.getElementsByTagName("category"))
-        if not any(item.getAttributeNS(ns, "name") == "android.intent.category.HOME" for item in categories):
-            continue
-        remain = [item for item in categories if item.getAttributeNS(ns, "name") not in
-                  ("android.intent.category.HOME", "android.intent.category.DEFAULT")]
-        if remain:
-            for item in categories:
-                if item not in remain:
-                    intent.removeChild(item)
-        else:
-            intent.parentNode.removeChild(intent)
-        removed += 1
-    if not removed:
-        raise RuntimeError("Preview isolation could not find a HOME filter.")
-    manifest.write_text(xml.toxml(), encoding="utf-8")
 j=root/"java/com/gathin/tvhome"
 def replace(path,old,new):
     s=path.read_text(encoding="utf-8")
@@ -214,3 +193,25 @@ icons={
 for name, data in icons.items():
     (root/"res/drawable"/("h1_ic_"+name+".xml")).write_text(
         '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:pathData="'+data+'" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/></vector>',encoding="utf-8")
+
+if os.environ.get("H1R0_PREVIEW_ONLY") == "1":
+    manifest = root / "AndroidManifest.xml"
+    xml = minidom.parse(str(manifest))
+    ns = "http://schemas.android.com/apk/res/android"
+    removed = 0
+    for intent in list(xml.getElementsByTagName("intent-filter")):
+        categories = list(intent.getElementsByTagName("category"))
+        if not any(item.getAttributeNS(ns, "name") == "android.intent.category.HOME" for item in categories):
+            continue
+        remain = [item for item in categories if item.getAttributeNS(ns, "name") not in
+                  ("android.intent.category.HOME", "android.intent.category.DEFAULT")]
+        if remain:
+            for item in categories:
+                if item not in remain:
+                    intent.removeChild(item)
+        else:
+            intent.parentNode.removeChild(intent)
+        removed += 1
+    if not removed:
+        raise RuntimeError("Preview isolation could not find a HOME filter.")
+    manifest.write_text(xml.toxml(), encoding="utf-8")
