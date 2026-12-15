@@ -3,6 +3,10 @@ on:
   push:
   workflow_dispatch:
     inputs:
+      screenshots:
+        description: Save synthetic emulator UI screenshots for design review
+        type: boolean
+        default: false
       probe:
         description: Compare official system images for reversible HOME selection
         type: boolean
@@ -61,4 +65,15 @@ jobs:
             df -h "$ANDROID_HOME"
           fi
       - name: Boot Android TV and test real ADB diagnostics
+        env:
+          H1R0_UI_CAPTURE_DIR: ${{ inputs.screenshots && matrix.mode == 'standard' && format('{0}/h1r0-ui', runner.temp) || '' }}
         run: bash scripts/Test-AndroidTv.sh
+      - name: Upload synthetic UI screenshots
+        if: ${{ always() && inputs.screenshots && matrix.mode == 'standard' }}
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: h1r0-tv-ui-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/h1r0-ui/*.png
+          retention-days: 1
+          if-no-files-found: warn

@@ -136,6 +136,7 @@ public final class HomeActivity extends Activity {
 
     private void render() {
         releaseContent();
+        List<AppEntry> apps = displayApps();
         boolean blue = preferences.getBoolean("blue", false);
         light = preferences.getBoolean("light", false);
         accent = Color.parseColor(blue ? "#8BD9FF" : "#B98DFF");
@@ -235,7 +236,6 @@ public final class HomeActivity extends Activity {
         rows.setClipToPadding(false);
         rows.setPadding(dp(6), dp(8), dp(6), dp(8));
         scroll.addView(rows);
-        List<AppEntry> apps = displayApps();
         View initial = null;
         LinearLayout row = null;
         int widthDp = getResources().getConfiguration().screenWidthDp;

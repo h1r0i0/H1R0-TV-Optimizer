@@ -38,14 +38,17 @@ public final class DownloadsActivity extends Activity {
     private EditText link;
     private EditText filename;
     private TextView status;
+    private boolean light;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        light = getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("light", false);
         manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[] {0xff272438, 0xff191b25, 0xff101016}));
+            light ? new int[] {0xfff0edf5, 0xffd9dce6, 0xffc7c9d6} :
+                new int[] {0xff272438, 0xff191b25, 0xff101016}));
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(32), dp(20), dp(32), dp(24));
@@ -106,7 +109,7 @@ public final class DownloadsActivity extends Activity {
         try {
             URI url = address();
             String name = DownloadPolicy.filename(filename.getText().toString(), url);
-            new AlertDialog.Builder(this).setTitle("Скачать файл?")
+            new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle("Скачать файл?")
                 .setMessage(name + "\nИсточник: " + url.getHost() +
                     "\nФайл может быть большим. Проверяйте источник и свободное место. Установка автоматически не начнётся.")
                 .setNegativeButton("Отмена", null)
@@ -158,9 +161,9 @@ public final class DownloadsActivity extends Activity {
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setPadding(dp(16), dp(10), dp(16), dp(10));
                 GradientDrawable background = new GradientDrawable();
-                background.setColor(0x1affffff);
+                background.setColor(light ? 0x68ffffff : 0x1affffff);
                 background.setCornerRadius(dp(18));
-                background.setStroke(dp(1), 0x22ffffff);
+                background.setStroke(dp(1), light ? 0x33716d80 : 0x22ffffff);
                 card.setBackground(background);
                 card.addView(text(name == null ? "Файл" : name, 19, true));
                 String detail;
@@ -180,8 +183,8 @@ public final class DownloadsActivity extends Activity {
                     progress.setIndeterminate(false);
                     progress.setMax(100);
                     progress.setProgress(percent);
-                    progress.setProgressTintList(ColorStateList.valueOf(ACCENT));
-                    progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff4b4659));
+                    progress.setProgressTintList(ColorStateList.valueOf(light ? 0xff62518f : ACCENT));
+                    progress.setProgressBackgroundTintList(ColorStateList.valueOf(light ? 0xffd4cfdf : 0xff4b4659));
                     progress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                     card.addView(progress, new LinearLayout.LayoutParams(-1, dp(8)));
                 }
@@ -202,7 +205,7 @@ public final class DownloadsActivity extends Activity {
     }
 
     private void remove(long id) {
-        new AlertDialog.Builder(this).setTitle("Удалить загрузку и файл?")
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle("Удалить загрузку и файл?")
             .setNegativeButton("Нет", null).setPositiveButton("Удалить", (d, w) -> {
                 try { manager.remove(id); refresh(); }
                 catch (RuntimeException ex) { notice("Не удалось удалить загрузку."); }
@@ -225,7 +228,7 @@ public final class DownloadsActivity extends Activity {
 
     private boolean installationAllowed() {
         if (getPackageManager().canRequestPackageInstalls()) return true;
-        new AlertDialog.Builder(this).setTitle("Разрешение Android")
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle("Разрешение Android")
             .setMessage("Для установки APK Android требует разрешить установку из H1R0. Это необязательно для Google Play. После разрешения выберите APK повторно.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Открыть настройки", (d, w) -> open(new Intent(
@@ -271,7 +274,7 @@ public final class DownloadsActivity extends Activity {
     private EditText input(String hint, int type) {
         EditText edit = new EditText(this);
         edit.setSingleLine(true); edit.setHint(hint); edit.setInputType(type);
-        edit.setTextColor(Color.WHITE); edit.setHintTextColor(0xffc4b8d3);
+        edit.setTextColor(light ? 0xff25232e : Color.WHITE); edit.setHintTextColor(light ? 0xff555362 : 0xffc4b8d3);
         edit.setBackground(surface(false)); edit.setPadding(dp(12), dp(10), dp(12), dp(10));
         edit.setOnFocusChangeListener((v, focused) -> edit.setBackground(surface(focused)));
         return edit;
@@ -279,20 +282,20 @@ public final class DownloadsActivity extends Activity {
     private Button button(String label, Runnable action) {
         Button b = new Button(this);
         b.setId(View.generateViewId()); b.setText(label); b.setAllCaps(false);
-        b.setFocusable(true); b.setTextColor(Color.WHITE); b.setBackground(surface(false));
+        b.setFocusable(true); b.setTextColor(light ? 0xff25232e : Color.WHITE); b.setBackground(surface(false));
         b.setOnFocusChangeListener((v, focused) -> b.setBackground(surface(focused)));
         b.setOnClickListener(v -> action.run());
         return b;
     }
     private GradientDrawable surface(boolean focused) {
         GradientDrawable d = new GradientDrawable(); d.setCornerRadius(dp(12));
-        d.setColor(focused ? 0xff503774 : 0xff261e35);
-        if (focused) d.setStroke(dp(3), ACCENT);
+        d.setColor(light ? (focused ? 0xffc9c4da : 0x68ffffff) : (focused ? 0xff555162 : 0xff302e3c));
+        d.setStroke(dp(focused ? 3 : 1), focused ? (light ? 0xff635a7b : 0xffe8e4f2) : (light ? 0x33716d80 : 0x30ffffff));
         return d;
     }
     private TextView text(String value, int size, boolean bold) {
         TextView t = new TextView(this); t.setText(value); t.setTextSize(size);
-        t.setTextColor(0xfff1ebff); t.setPadding(0, dp(5), 0, dp(5));
+        t.setTextColor(light ? 0xff25232e : 0xfff1ebff); t.setPadding(0, dp(5), 0, dp(5));
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return t;
     }

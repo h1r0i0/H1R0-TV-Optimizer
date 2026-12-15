@@ -96,6 +96,7 @@ if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode]
         if (mode == "standard")
         {
             await ReportLauncherMemory(transport, serial, "foreground", token);
+            await VerifyLauncherScreens(transport, serial, trial.Identity.UserId, token);
             // This exact image prefers the stock HOME. A production build
             // must refuse isolation before writing a recovery record.
             var roleBefore = await transport.RunAsync(["-s", serial, "shell", "dumpsys", "role"], token);
@@ -643,6 +644,106 @@ static async Task VerifyLauncherNavigation(IAdbTransport adb, string id, int use
     if (after == before)
         throw new InvalidOperationException($"D-pad did not move focus: initial={initial}; before={before}; after={after}");
     Console.WriteLine($"PASS Launcher D-pad focus: {before} -> {after}");
+}
+
+static async Task VerifyLauncherScreens(IAdbTransport adb, string id, int user, CancellationToken token)
+{
+    async Task<AdbResult> Shell(params string[] args) =>
+        await adb.RunAsync(["-s", id, "shell", .. args], token);
+    async Task Key(string key)
+    {
+        Check((await Shell("input", "keyevent", key)).Success);
+        await Task.Delay(250, token);
+    }
+
+    async Task<(string Focus, string[] Labels)> ReadScreen(string component, string marker)
+    {
+        string evidence = "";
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            const string path = "/data/local/tmp/h1r0-screen-test.xml";
+            await Shell("rm", "-f", path);
+            var dump = await Shell("uiautomator", "dump", path);
+            var xml = await Shell("cat", path);
+            var activity = await Shell("dumpsys", "activity", "activities");
+            if (dump.Success && xml.Success && activity.Success &&
+                HomeSwitcher.ForegroundMatches(activity.Output, user, component))
+            {
+                try
+                {
+                    var own = System.Xml.Linq.XDocument.Parse(xml.Output).Descendants("node")
+                        .Where(x => (string?)x.Attribute("package") == HomeSwitcher.LauncherPackage).ToArray();
+                    var labels = own.Select(x => (string?)x.Attribute("text") ?? "").ToArray();
+                    var focused = own.FirstOrDefault(x => (string?)x.Attribute("focused") == "true");
+                    string focus = (string?)focused?.Attribute("text") ?? "";
+                    if (focus.Length == 0) focus = (string?)focused?.Attribute("content-desc") ?? "";
+                    evidence = string.Join(" | ", labels.Where(x => x.Length > 0).Take(20));
+                    if (focused is not null && labels.Contains(marker)) return (focus, labels);
+                }
+                catch (System.Xml.XmlException) { }
+            }
+            await Task.Delay(300, token);
+        }
+        throw new InvalidOperationException($"Expected screen '{marker}' not verified; labels: {evidence}");
+    }
+
+    async Task Capture(string filename)
+    {
+        var destination = Environment.GetEnvironmentVariable("H1R0_UI_CAPTURE_DIR");
+        if (string.IsNullOrWhiteSpace(destination)) return;
+        Directory.CreateDirectory(destination);
+        const string remote = "/data/local/tmp/h1r0-ci-screen.png";
+        try
+        {
+            Check((await Shell("screencap", "-p", remote)).Success);
+            string local = Path.Combine(destination, filename);
+            Check((await adb.RunAsync(["-s", id, "pull", remote, local], token)).Success);
+            using var png = File.OpenRead(local);
+            byte[] signature = new byte[8];
+            Check(png.Read(signature, 0, signature.Length) == 8 &&
+                signature.SequenceEqual(new byte[] {137,80,78,71,13,10,26,10}));
+        }
+        finally { await Shell("rm", "-f", remote); }
+    }
+
+    async Task FocusToolbar(string target)
+    {
+        var screen = await ReadScreen(HomeSwitcher.LauncherComponent, "H1R0 Launcher");
+        for (int i = 0; i < 4 && screen.Focus != target; i++)
+        {
+            if (screen.Focus is "Настройки" or "Загрузки" or "Центр управления")
+            {
+                if (target == "Настройки" || screen.Focus == "Центр управления")
+                    await Key("KEYCODE_DPAD_LEFT");
+                else await Key("KEYCODE_DPAD_RIGHT");
+            }
+            else await Key("KEYCODE_DPAD_UP");
+            screen = await ReadScreen(HomeSwitcher.LauncherComponent, "H1R0 Launcher");
+        }
+        Check(screen.Focus == target);
+    }
+
+    await FocusToolbar("Настройки");
+    await Capture("01-home.png");
+    await Key("KEYCODE_DPAD_CENTER");
+    var settings = await ReadScreen(HomeSwitcher.LauncherComponent, "Настройки");
+    Check(settings.Labels.Contains("Оформление") && settings.Labels.Contains("Экономия памяти"));
+    Check(settings.Focus == "Оформление");
+    await Key("KEYCODE_DPAD_RIGHT");
+    settings = await ReadScreen(HomeSwitcher.LauncherComponent, "Настройки");
+    Check(settings.Focus.StartsWith("Тема", StringComparison.Ordinal));
+    await Capture("02-settings.png");
+    await Key("KEYCODE_BACK");
+    await FocusToolbar("Загрузки");
+    await Key("KEYCODE_DPAD_CENTER");
+    const string downloads = "org.h1r0.tv.launcher/.DownloadsActivity";
+    var screen = await ReadScreen(downloads, "Приложения и загрузки");
+    Check(screen.Labels.Contains("Google Play") && screen.Labels.Contains("Скачать файл") &&
+        screen.Labels.Contains("Установить APK из файлов"));
+    await Capture("03-downloads.png");
+    await Key("KEYCODE_BACK");
+    await ReadScreen(HomeSwitcher.LauncherComponent, "H1R0 Launcher");
+    Console.WriteLine("PASS remote navigation: settings, detail focus, downloads and return to HOME");
 }
 
 static void Check(bool condition)
