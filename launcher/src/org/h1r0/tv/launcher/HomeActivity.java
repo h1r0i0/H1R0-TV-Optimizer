@@ -560,6 +560,10 @@ public final class HomeActivity extends Activity {
         Comparator<AppEntry> order = Comparator.comparing((AppEntry item) -> item.label, collation);
         if (preferences.getBoolean("recents", false))
             order = Comparator.comparingLong((AppEntry item) -> item.recent).reversed().thenComparing(order);
+        if (preferences.getBoolean("manualOrder", false) && !showHidden) {
+            java.util.Map<String, Integer> ranks = AppOrder.ranks(preferences.getString("appOrder", ""));
+            order = Comparator.comparingInt((AppEntry item) -> ranks.getOrDefault(item.key, Integer.MAX_VALUE)).thenComparing(order);
+        }
         list.sort(Comparator.comparing((AppEntry item) -> !item.starred).thenComparing(order));
         return list;
     }
@@ -576,19 +580,39 @@ public final class HomeActivity extends Activity {
     private void edit(ResolveInfo app) {
         String key = key(app);
         boolean starred = preferences.getBoolean("star:" + key, false);
-        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle(app.loadLabel(getPackageManager())).setItems(new String[] {
-            starred ? "Убрать из избранного" : "В избранное", showHidden ? "Показать" : "Скрыть"
-        }, (dialog, index) -> {
-            if (index == 0) preferences.edit().putBoolean("star:" + key, !starred).apply();
-            else preferences.edit().putBoolean("hide:" + key, !showHidden).apply();
-            render();
-        }).show();
+        String[] items = showHidden
+            ? new String[] {starred ? "Убрать из избранного" : "В избранное", "Показать"}
+            : new String[] {starred ? "Убрать из избранного" : "В избранное", "Скрыть", "Переместить раньше", "Переместить позже"};
+        new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(app.loadLabel(getPackageManager())).setItems(items, (dialog, index) -> {
+                if (index == 0) preferences.edit().putBoolean("star:" + key, !starred).apply();
+                else if (index == 1) preferences.edit().putBoolean("hide:" + key, !showHidden).apply();
+                else { moveApp(key, index == 2 ? -1 : 1); return; }
+                render();
+            }).show();
+    }
+
+    private void moveApp(String key, int delta) {
+        List<AppEntry> current = apps();
+        List<String> keys = new ArrayList<>();
+        List<Boolean> favorites = new ArrayList<>();
+        for (AppEntry entry : current) {
+            keys.add(entry.key);
+            favorites.add(entry.starred);
+        }
+        if (!AppOrder.move(keys, favorites, key, delta)) {
+            message("Приложение уже на краю своей группы. Избранные идут первыми.");
+            return;
+        }
+        preferences.edit().putString("appOrder", AppOrder.encode(keys)).putBoolean("manualOrder", true).apply();
+        selectedApp = key;
+        render();
     }
 
     private void sort() {
         new AlertDialog.Builder(this, light ? android.R.style.Theme_Material_Light_Dialog_Alert : android.R.style.Theme_Material_Dialog_Alert).setTitle("Сортировка").setItems(
-            new String[] { "По названию", "Последние запуски" }, (dialog, index) -> {
-                preferences.edit().putBoolean("recents", index == 1).apply();
+            new String[] { "По названию", "Последние запуски", "Мой порядок" }, (dialog, index) -> {
+                preferences.edit().putBoolean("manualOrder", index == 2).putBoolean("recents", index == 1).apply();
                 render();
             }).show();
     }
