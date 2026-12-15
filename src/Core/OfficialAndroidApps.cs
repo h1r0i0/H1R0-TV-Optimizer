@@ -35,8 +35,9 @@ public static class OfficialAndroidApps
         var release = OfficialAndroidCatalog.Bundled.Apps.FirstOrDefault(app => app.FileSha256 == plan.Sha256);
         if (release is not null && (plan.Package != release.PackageName || plan.Version != release.VersionCode ||
             plan.MinSdk != release.MinSdk || plan.PartCount != 1 || plan.LaunchMode != release.LaunchMode ||
+            plan.NativeAbis != string.Join(",", release.ApkAbis.Order(StringComparer.Ordinal)) ||
             plan.Signers != string.Join(", ", release.SignerSha256.Order(StringComparer.Ordinal))))
-            throw new InvalidDataException("Пакет, версия, minSdk или сертификат официального APK отличается от каталога.");
+            throw new InvalidDataException("Сведения об APK или его сертификате отличаются от официального каталога.");
     }
 
     public static Task OpenHappAsync(AdbClient adb, Device selected, CancellationToken token) =>

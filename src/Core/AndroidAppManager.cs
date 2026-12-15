@@ -14,6 +14,7 @@ public sealed record AndroidAppPlan(string File, string Sha256, string Package, 
     string DeviceId, string TransportId, int DeviceSdk)
 {
     public string LaunchMode { get; init; } = "unknown";
+    public string NativeAbis { get; init; } = "";
 }
 
 public sealed class AndroidApkTools(string aapt2, string java, string apksignerJar)
@@ -27,6 +28,8 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
             !Path.IsPathFullyQualified(apksignerJar) || !File.Exists(apksignerJar))
             throw new ArgumentException("Выберите aapt2 и apksigner из Android Build Tools и java из JDK.");
         var badging = await Execute(aapt2, ["dump", "badging", file], token);
+        if (ReadMinSdk(AdbClient.Lines(badging)) > deviceSdk)
+            throw new InvalidDataException("Для APK нужна более новая версия Android.");
         var certs = await Execute(java, ["-jar", apksignerJar, "verify", "--min-sdk-version",
             deviceSdk.ToString(CultureInfo.InvariantCulture), "--max-sdk-version",
             deviceSdk.ToString(CultureInfo.InvariantCulture), "--print-certs", file], token);
@@ -35,27 +38,34 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
 
     internal static ApkManifest Parse(string badging, string certs)
     {
-        string header = AdbClient.Lines(badging).FirstOrDefault(x => x.StartsWith("package: ")) ?? "";
+        var lines = AdbClient.Lines(badging);
+        string header = lines.FirstOrDefault(x => x.StartsWith("package: ")) ?? "";
         string? Attr(string name) => Regex.Match(header, $@"\b{name}='([^']+)'") is { Success: true } match ? match.Groups[1].Value : null;
         var package = Attr("name");
         var version = Attr("versionCode");
         var major = Attr("versionCodeMajor");
-        var sdkText = AdbClient.Lines(badging).FirstOrDefault(x =>
-            x.StartsWith("sdkVersion:") || x.StartsWith("minSdkVersion:"))?.Split('\'').ElementAtOrDefault(1);
         var signers = AdbClient.Lines(certs).Select(x => Regex.Match(x, @"\ASigner #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\z"))
             .Where(x => x.Success).Select(x => x.Groups[1].Value.ToLowerInvariant()).Distinct().Order().ToArray();
         if (package is null || !Regex.IsMatch(package, @"\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\z") ||
             !uint.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var low) ||
-            !int.TryParse(major ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out var high) ||
-            !int.TryParse(sdkText ?? "1", NumberStyles.None, CultureInfo.InvariantCulture, out var sdk) || sdk < 1 || signers.Length == 0)
+            !int.TryParse(major ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out var high) || signers.Length == 0)
             throw new InvalidDataException("APK: не удалось подтвердить манифест или сертификат.");
-        var abis = AdbClient.Lines(badging).Where(x => x.StartsWith("native-code:"))
+        var abis = lines.Where(x => x.StartsWith("native-code:"))
             .SelectMany(x => Regex.Matches(x, "'([^']+)'").Select(m => m.Groups[1].Value)).Distinct().Order().ToArray();
-        var lines = AdbClient.Lines(badging);
         var launchMode = lines.Any(line => line.StartsWith("leanback-launchable-activity:", StringComparison.Ordinal))
             ? "leanback"
             : lines.Any(line => line.StartsWith("launchable-activity:", StringComparison.Ordinal)) ? "mobile" : "unknown";
-        return new(package, ((long)high << 32) | low, Attr("split"), sdk, abis, signers) { LaunchMode = launchMode };
+        return new(package, ((long)high << 32) | low, Attr("split"), ReadMinSdk(lines), abis, signers) { LaunchMode = launchMode };
+    }
+
+    internal static int ReadMinSdk(string[] lines)
+    {
+        var declared = lines.Where(x => x.StartsWith("sdkVersion:", StringComparison.Ordinal) ||
+            x.StartsWith("minSdkVersion:", StringComparison.Ordinal)).ToArray();
+        if (declared.Length == 0) return 1;
+        if (declared is [var line] && line.Split('\'') is [_, var value, ""] &&
+            AndroidCapabilities.ParseNumber(value, 1) is int sdk) return sdk;
+        throw new InvalidDataException("APK содержит неподтверждённое значение minSdk.");
     }
 
     private static async Task<string> Execute(string executable, string[] args, CancellationToken token)
@@ -184,7 +194,8 @@ public sealed class AndroidAppManager(AdbClient adb, RecoveryJournal journal, An
             string.Join(", ", apk.Signers), staged.Paths.Count, staged.Bytes, installed, identity, id, transportId, sdk)
         {
             LaunchMode = manifests.Any(part => part.LaunchMode == "leanback") ? "leanback" :
-                manifests.Any(part => part.LaunchMode == "mobile") ? "mobile" : "unknown"
+                manifests.Any(part => part.LaunchMode == "mobile") ? "mobile" : "unknown",
+            NativeAbis = string.Join(",", manifests.SelectMany(part => part.Abis).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         };
         OfficialAndroidApps.ValidateKnownRelease(plan);
         return plan;

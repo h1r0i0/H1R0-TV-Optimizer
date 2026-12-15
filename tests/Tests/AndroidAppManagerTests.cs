@@ -42,6 +42,9 @@ internal static class AndroidAppManagerTests
             launchable-activity: name='su.happ.proxyutility.Main'
             """, "Signer #1 certificate SHA-256 digest: " + signature);
         Check(apk.MinSdk == 24 && apk.Version == 1773 && apk.LaunchMode == "mobile");
+        Check(AndroidApkTools.ReadMinSdk(["sdkVersion:'21'"]) == 21);
+        Reject(() => AndroidApkTools.ReadMinSdk(["sdkVersion:'Future'"]));
+        Reject(() => AndroidApkTools.ReadMinSdk(["sdkVersion:'21'", "minSdkVersion:'26'"]));
         Check(AndroidAppManager.ValidateSet([apk], 28, ["armeabi-v7a"]).Abi == "armeabi-v7a");
         Reject(() => AndroidAppManager.ValidateSet([apk], 23, ["armeabi-v7a"]));
         Reject(() => AndroidAppManager.ValidateSet([apk], 31, ["x86"]));
@@ -110,11 +113,15 @@ internal static class AndroidAppManagerTests
         Check(happ.VersionCode == 1773 && happ.MinSdk == 24 && happ.ApkAbis.Contains("armeabi-v7a"));
         var plan = new AndroidAppPlan("demo.apk", happ.FileSha256, happ.PackageName, happ.VersionCode,
             happ.MinSdk, "armeabi-v7a", happ.SignerSha256.Single(), 1, 200, null,
-            new("Xiaomi", "MIBOX4", "fixture", "fixture", 0), "fixture", "3", 28) { LaunchMode = "leanback" };
+            new("Xiaomi", "MIBOX4", "fixture", "fixture", 0), "fixture", "3", 28)
+        {
+            LaunchMode = "leanback", NativeAbis = "arm64-v8a,armeabi-v7a"
+        };
         OfficialAndroidApps.ValidateKnownRelease(plan);
         Reject(() => OfficialAndroidApps.ValidateKnownRelease(plan with { Signers = new string('a', 64) }));
         Reject(() => OfficialAndroidApps.ValidateKnownRelease(plan with { Version = 1 }));
         Reject(() => OfficialAndroidApps.ValidateKnownRelease(plan with { MinSdk = 21 }));
+        Reject(() => OfficialAndroidApps.ValidateKnownRelease(plan with { NativeAbis = "x86" }));
         using var duplicate = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"schemaVersion":1,"schemaVersion":1,"apps":[]}"""));
         Reject(() => OfficialAndroidCatalog.Parse(duplicate));
         Check(AndroidAppManager.InstallError("INSTALL_FAILED_UPDATE_INCOMPATIBLE").Contains("Подпись"));
