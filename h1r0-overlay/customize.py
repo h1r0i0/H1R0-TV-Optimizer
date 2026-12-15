@@ -110,14 +110,6 @@ needle='''            android:visibility="gone" />
         android:orientation="vertical"'''
 s=one(s,needle,'''            android:visibility="gone" />
         </LinearLayout>
-        <ImageView
-            android:id="@+id/h1ShelfBanner"
-            android:layout_width="144dp"
-            android:layout_height="70dp"
-            android:layout_marginStart="12dp"
-            android:scaleType="fitCenter"
-            android:visibility="gone"
-            android:importantForAccessibility="no" />
     </LinearLayout>
 
     <LinearLayout
@@ -128,23 +120,15 @@ s=one(s,'android:paddingTop="26dp"','android:paddingTop="20dp"')
 p.write_text(s,encoding="utf-8")
 p=j/"MainActivity.java"
 replace(p,'heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f);','heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f);')
-replace(p,'''        if (!cinematic) return;
-        updateHeroMeta(position);''','''        if (!cinematic) return;
-        android.widget.ImageView banner = findViewById(R.id.h1ShelfBanner);
-        Drawable original = adapter.artworkAt(position);
-        if (original != null && original.getConstantState() != null) {
-            banner.setImageDrawable(original.getConstantState().newDrawable().mutate());
-            android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
-            surface.setColor(0xFF20232B);
-            surface.setCornerRadius(10f*getResources().getDisplayMetrics().density);
-            banner.setBackground(surface);
-            banner.setClipToOutline(true);
-            banner.setVisibility(View.VISIBLE);
-        } else {
-            banner.setImageDrawable(null);
-            banner.setVisibility(View.GONE);
-        }
-        updateHeroMeta(position);''')
+# One composition uses the local app artwork already resolved by the launcher.
+replace(p,'new int[]{0xD1060406, 0x59060406, 0x00060406}',
+    'new int[]{0xFF100B24, 0xA0191232, 0x401C123A}')
+replace(p,'new int[]{0x00060406, 0x00060406, 0xDB060406, 0xFF060406}',
+    'new int[]{0x200D081F, 0x380D081F, 0xE5100A23, 0xFF100A23}')
+replace(p,'alpha(0f).setDuration(140).withEndAction(() -> {\n            heroArt',
+    'alpha(0f).setDuration(90).withEndAction(() -> {\n            heroArt')
+replace(p,'heroArt.animate().alpha(heroArtAlpha).setDuration(420).start();',
+    'heroArt.animate().alpha(heroArtAlpha).setDuration(190).start();')
 # Allow the new compact artwork to fit, with room for the lower row labels.
 p=j/"AppAdapter.java"
 replace(p,'static final float TITLE_ROOM_DP = 104;','static final float TITLE_ROOM_DP = 110;')
