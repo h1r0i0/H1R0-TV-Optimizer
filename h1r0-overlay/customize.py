@@ -51,7 +51,7 @@ replace(p,"        if (!cfg.clockWallpaper) return;",'''        android.content.
         if (!cfg.clockWallpaper && !"home".equals(mode)) return;''')
 p=root/"res/values/config.xml"
 s=p.read_text(encoding="utf-8")
-values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"46","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"false","ambient_glow":"false","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"80","rows_below_dock":"1","clock_glow":"true","always_show_names":"true"}
+values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"46","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"false","ambient_glow":"false","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"80","rows_below_dock":"0","clock_glow":"true","always_show_names":"false"}
 for k,v in values.items():
     pattern=r'(<(bool|integer|string) name="'+re.escape(k)+r'"[^>]*>)[^<]*(</\2>)'
     s,n=re.subn(pattern,lambda m:m.group(1)+v+m.group(3),s,count=1)
@@ -120,6 +120,9 @@ s=one(s,'android:paddingTop="26dp"','android:paddingTop="20dp"')
 p.write_text(s,encoding="utf-8")
 p=j/"MainActivity.java"
 replace(p,'heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f);','heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f);')
+# Reserve the first screen for the shelf and the dock. The existing grid still scrolls on Down.
+replace(p,'float y = dockTopInRoot - 14 * density - 26 * density - hero.getHeight();',
+    'float y = Math.max(0f, Math.min(92 * density, dockTopInRoot - hero.getHeight() - 24 * density));')
 # One composition uses the local app artwork already resolved by the launcher.
 replace(p,'new int[]{0xD1060406, 0x59060406, 0x00060406}',
     'new int[]{0xFF100B24, 0xA0191232, 0x401C123A}')
