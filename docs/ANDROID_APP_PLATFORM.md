@@ -43,7 +43,7 @@ Android TV API 21 прошёл обязательный read-only набор н�
 
 На Android TV API 36 обновление с чужой, криптографически валидной подписью отклонено Package Manager. Версия 2 и обе split-части после отказа сохранились. [Положительные и отрицательная APK-проверки](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49483278928)
 
-На API 23 оба backend завершили ожидание загрузки раньше запуска диагностики. Маршрут совместимости Android 6 остаётся открытым. [Современный backend](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49482518215/job/152329264287) · [Классический backend](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49483560765/job/152332732306)
+Android TV API 23 прошёл обязательные проверки чтения после обновления проверки готовности старого AVD. Activity Manager подтвердил текущего пользователя, HOME-резолвер остался неизвестным. [CI Android 6](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49486728361/job/152343170537)
 
 Опциональный режим `apps=true dpi=true` устанавливает проверенный оригинальный ByeByeDPI на одноразовый Android TV API 36 и открывает обычную активность. Он не подтверждает VPN-разрешение, не включает VPN и не проверяет обход ограничений. [Релиз ByeByeDPI 1.8.3](https://github.com/romanvht/ByeByeDPI/releases/tag/v.1.8.3) · [Лицензия](https://github.com/romanvht/ByeByeDPI/blob/master/LICENSE)
 
