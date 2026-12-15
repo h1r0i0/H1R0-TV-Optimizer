@@ -5,13 +5,17 @@ if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, v
 {
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(6));
     var token = deadline.Token;
-    var client = new AdbClient(new AdbProcess(appAdb));
+    var transport = new AdbProcess(appAdb);
+    var client = new AdbClient(transport);
     var selected = (await client.DevicesAsync(token)).Single(x => x.Id == appSerial && x.Ready);
     var folder = Directory.CreateTempSubdirectory("h1r0-app-ci-");
     try
     {
-        var manager = new AndroidAppManager(client, new RecoveryJournal(Path.Combine(folder.FullName, "recovery.db")),
-            new AndroidApkTools(appAapt, appJava, appSigner), new AndroidAppHistory(Path.Combine(folder.FullName, "apps.db")));
+        var journal = new RecoveryJournal(Path.Combine(folder.FullName, "recovery.db"));
+        var tools = new AndroidApkTools(appAapt, appJava, appSigner);
+        var historyPath = Path.Combine(folder.FullName, "apps.db");
+        var history = new AndroidAppHistory(historyPath);
+        var manager = new AndroidAppManager(client, journal, tools, history);
         var initial = await manager.PrepareAsync(selected, appFixture, token);
         Check(initial.InstalledVersion is null && initial.Version == 1);
         await manager.InstallAsync(selected, initial, token);
@@ -31,6 +35,22 @@ if (args is ["--android-app-platform", var appAdb, var appSerial, var appAapt, v
             update.Target.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture), update.Package);
         Check(paths.Success && AdbClient.Lines(paths.Output).Count(x => x.StartsWith("package:")) == 2);
         Console.WriteLine("PASS Android TV: signed installation, split update and preservation after signature mismatch.");
+        var interrupted = new AndroidAppManager(new AdbClient(new DropInstallResponse(transport)), journal, tools, history);
+        var retry = await manager.PrepareAsync(selected, appUpdate, token);
+        bool outcomeUnknown = false;
+        try { await interrupted.InstallAsync(selected, retry, token); }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("Время установки истекло", StringComparison.Ordinal))
+        { outcomeUnknown = true; }
+        Check(outcomeUnknown);
+        using (var database = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={historyPath};Pooling=False"))
+        {
+            database.Open();
+            using var entry = database.CreateCommand();
+            entry.CommandText = "SELECT COUNT(*) FROM apk_attempt WHERE status = 'pending' AND planned_version = 2 AND original_version = 2";
+            Check((long)entry.ExecuteScalar()! == 1);
+        }
+        Check((await manager.PrepareAsync(selected, appUpdate, token)).InstalledVersion == 2);
+        Console.WriteLine("PASS Android TV: loss of the final install response preserves pending evidence.");
         if (Environment.GetEnvironmentVariable("H1R0_OFFICIAL_DPI_PROBE") == "1")
         {
             var dpiPath = Path.Combine(folder.FullName, "ByeByeDPI.apk");
@@ -487,5 +507,20 @@ sealed class FakeAdb : IAdbTransport
     public void Verify()
     {
         if (responses.Count > 0) throw new Exception($"{responses.Count} expected ADB calls were skipped");
+    }
+}
+
+sealed class DropInstallResponse(IAdbTransport underlying) : IAdbTransport
+{
+    public async Task<AdbResult> RunAsync(string[] arguments, CancellationToken token, string? input = null)
+    {
+        var result = await underlying.RunAsync(arguments, token, input);
+        if (arguments is ["-t", _, "install-multiple", ..])
+        {
+            if (!AndroidAppManager.InstallationSucceeded(result))
+                throw new Exception("The interruption fixture did not reach Android install success.");
+            throw new TimeoutException("CI fixture discarded Android's final installation response.");
+        }
+        return result;
     }
 }

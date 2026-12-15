@@ -55,3 +55,5 @@ ZIP для OTA остаётся только файлом для проверк�
 - Legacy API 21/23/25 на `49c2f74` прошли обязательные проверки чтения. На API 23 Activity Manager выбрал `dumpsys activity processes`; HOME-резолвер недоступен. [Legacy CI](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49486728361)
 - Установщик, portable и SPDX SBOM Windows x64 для `cf55f79` проверены по SHA-256. Внутренний каталог `artifacts/android-app-platform-cf55f79/H1R0-TV-Optimizer-0.5.0-beta`; SHA исходников извлечён из состояния сборки и проверен по версии исполняемого файла.
 - Подключение контракта в Java, проверка физического MDZ-22-AB, реальное VPN-разрешение с трафиком и штатное восстановление после сна остаются этапами интеграции и приёмки. APK-флоу на API 21 и 23 не испытывался. Публичный релиз и слияние в main не выполнялись.
+
+[План объединения веток, APK fixtures и аудит](ANDROID_PLATFORM_INTEGRATION.md).
