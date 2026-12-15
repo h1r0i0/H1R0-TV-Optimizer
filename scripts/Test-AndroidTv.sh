@@ -57,6 +57,12 @@ cleanup() {
     if [ "$status" -ne 0 ]; then
         if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
             tail -100 "$log" | sed '/Sending adb public key/d; /qemu\.adb\.pubkey/d' >&2
+            timeout 8 "$adb" -s "$serial" get-state >&2 || true
+            for property in sys.boot_completed dev.bootcomplete init.svc.bootanim; do
+                printf 'H1R0 boot %s=' "$property" >&2
+                timeout 8 "$adb" -s "$serial" shell getprop "$property" >&2 || true
+            done
+            timeout 8 "$adb" -s "$serial" shell pm list features >&2 || true
             for command in 'df -k /data' 'df -P -k /data' 'stat -f -c %a:%S /data'; do
                 timeout 10 "$adb" -s "$serial" shell "$command" >&2 || true
             done
@@ -77,9 +83,14 @@ while (( SECONDS < deadline )); do
         exit 1
     fi
     boot=$(timeout 8 "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null || true)
+    if [[ "${boot//$'\r'/}" != 1 && ${H1R0_CAPABILITY_PROBE:-0} == 1 &&
+        "$image" == 'system-images;android-23;android-tv;x86' ]]; then
+        boot=$(timeout 8 "$adb" -s "$serial" shell getprop dev.bootcomplete 2>/dev/null || true)
+    fi
     if [[ "${boot//$'\r'/}" == 1 ]]; then
         features=$(timeout 10 "$adb" -s "$serial" shell pm list features 2>/dev/null || true)
-        if [[ "$features" == *'feature:android.software.leanback'* ]]; then
+        if [[ "$features" == *'feature:android.software.leanback'* ||
+              ( ${H1R0_CAPABILITY_PROBE:-0} == 1 && "$features" == *'feature:android.hardware.type.television'* ) ]]; then
             for property in ro.product.manufacturer ro.product.model ro.build.fingerprint ro.boot.hardware.revision; do
                 printf 'H1R0 fixture %s=' "$property"
                 "$adb" -s "$serial" shell getprop "$property"

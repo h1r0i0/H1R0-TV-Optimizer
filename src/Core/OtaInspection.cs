@@ -6,7 +6,12 @@ using System.Buffers.Binary;
 namespace H1R0.TV;
 
 public sealed record OtaInspection(string Sha256, bool? ChecksumMatches, string? OtaType, string? TargetBuild,
-    bool? DeviceMatches, bool? BuildMatches, bool? IncrementalMatches, string? MetadataStatus = null);
+    bool? DeviceMatches, bool? BuildMatches, bool? IncrementalMatches, string? MetadataStatus = null)
+{
+    public bool Downgrade { get; init; }
+    public bool SecurityPatchDowngrade { get; init; }
+    public bool WipesUserData { get; init; }
+}
 public sealed record OtaTarget(TvIdentity Identity, string? HardwareRevision, string? Device, string? Incremental)
 {
     public string? Board { get; init; }
@@ -91,9 +96,25 @@ public static class OtaInspector
         bool? Matches(string key, string? actual) =>
             metadata.TryGetValue(key, out var value) && !string.IsNullOrEmpty(actual)
                 ? value.Split('|').Contains(actual, StringComparer.Ordinal) : null;
+        bool Risk(string key) => metadata.GetValueOrDefault(key) switch
+        {
+            "yes" => true,
+            null or "no" => false,
+            _ => throw new InvalidDataException("OTA содержит неизвестное значение признака риска.")
+        };
+        var downgrade = Risk("ota-downgrade");
+        var securityPatchDowngrade = Risk("spl-downgrade");
+        var wipesUserData = Risk("ota-wipe");
+        var warnings = new List<string>();
+        if (downgrade) warnings.Add("В метаданных указано понижение версии.");
+        if (securityPatchDowngrade) warnings.Add("В метаданных указано понижение уровня обновлений безопасности.");
+        if (wipesUserData) warnings.Add("В метаданных указано удаление пользовательских данных.");
         return new(digest, checksumMatches, metadata.GetValueOrDefault("ota-type"), metadata.GetValueOrDefault("post-build"),
             Matches("pre-device", device), Matches("pre-build", fingerprint), Matches("pre-build-incremental", incremental),
-            metadata.GetValueOrDefault("ota-downgrade") == "yes" ? "В метаданных указано понижение версии." : "Текстовый манифест прочитан.");
+            warnings.Count == 0 ? "Текстовый манифест прочитан." : string.Join(" ", warnings))
+        {
+            Downgrade = downgrade, SecurityPatchDowngrade = securityPatchDowngrade, WipesUserData = wipesUserData
+        };
     }
 
     internal static async Task<bool> HasBoundedDirectoryAsync(FileStream file, CancellationToken token)

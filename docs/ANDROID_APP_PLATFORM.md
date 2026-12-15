@@ -55,3 +55,5 @@ Android TV API 21 прошёл обязательный read-only набор н�
 - Для интеграции сопоставить ветки и сохранить штатные HOME-проверки ChatGPT. Базовый полный TV-тест по-прежнему останавливается на штатном приоритете HOME. [Отдельный HOME-прогон](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49484876860)
 
 Повторная проверка объединения на `chatgpt/launcher-home-fix@9345950` показала три конфликтующих файла: `docs/HANDOFF.md`, `scripts/Test-AndroidTv.sh`, `src/Core/Adb.cs`. Сохранить оба блока HANDOFF. В ADB объединить тайм-ауты без дублирования общей адресации, в AVD сохранить отдельные режимы приложений, диагностики и HOME.
+
+Для переноса проверок на ТВ используйте [контракт самостоятельной установки](ANDROID_TV_STANDALONE_CONTRACT.md) и [общий каталог](../contracts/android/official-apps.v1.json).

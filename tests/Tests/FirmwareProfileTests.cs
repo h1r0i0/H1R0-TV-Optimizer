@@ -127,6 +127,23 @@ internal static class FirmwareProfileTests
             await File.AppendAllTextAsync(path, "unexpected trailing data");
             var malformed = await OtaInspector.InspectAsync(path, null, "board2", "exact/build", "42", default);
             Check(malformed.DeviceMatches is null && malformed.TargetBuild is null && malformed.Sha256 != valid.Sha256);
+
+            using (var stream = File.Create(path))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+            using (var writer = new StreamWriter(archive.CreateEntry("META-INF/com/android/metadata").Open()))
+                writer.Write("pre-device=board2\nota-type=AB\nota-downgrade=yes\nspl-downgrade=yes\nota-wipe=yes\n");
+            var risky = await OtaInspector.InspectAsync(path, null, "board2", "exact/build", "42", default);
+            Check(risky.Downgrade && risky.SecurityPatchDowngrade && risky.WipesUserData);
+            var safe = risky with { ChecksumMatches = true, Downgrade = false, SecurityPatchDowngrade = false, WipesUserData = false };
+            TrustedFirmwareDownload.RequireSafeMetadata(safe);
+            foreach (var blocked in new[] {
+                safe with { Downgrade = true }, safe with { SecurityPatchDowngrade = true }, safe with { WipesUserData = true }
+            })
+            {
+                try { TrustedFirmwareDownload.RequireSafeMetadata(blocked); }
+                catch (InvalidDataException) { continue; }
+                throw new Exception("Risky OTA was accepted for download.");
+            }
         }
         finally { File.Delete(path); }
     }
