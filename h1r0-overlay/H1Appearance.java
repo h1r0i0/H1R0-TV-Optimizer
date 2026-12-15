@@ -33,6 +33,7 @@ final class H1Appearance {
     private final Runnable changed;
     H1Appearance(Activity host, SharedPreferences prefs, Runnable changed) {
         this.host=host; this.prefs=prefs; this.changed=changed;
+        imageWorker.allowCoreThreadTimeOut(true);
     }
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(Config.SETTINGS_NAME,Context.MODE_PRIVATE);
@@ -55,10 +56,17 @@ final class H1Appearance {
     private String focusedLabel="";
     private boolean galleryPage;
     private View first;
+    private int gallerySelection = -1;
+    private int imagePage;
+    private final java.util.concurrent.ThreadPoolExecutor imageWorker =
+        new java.util.concurrent.ThreadPoolExecutor(1,1,10,java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<>(12),new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
     
     private final android.util.LruCache<String,Bitmap> thumbnails=new android.util.LruCache<String,Bitmap>(1536*1024){
         @Override protected int sizeOf(String k,Bitmap b){return b.getAllocationByteCount();}
     };
+    void close(){imagePage++;imageWorker.shutdownNow();thumbnails.evictAll();}
+    private void nextImagePage(){imagePage++;imageWorker.getQueue().clear();}
     void start(boolean network){parents.clear();focusByPage.clear();page=network?this::wifi:this::root;page.run();}
     boolean back(){
         if(parents.isEmpty())return false;
@@ -96,6 +104,7 @@ final class H1Appearance {
         return 0;
     }
     private void begin(String title,String subtitle,boolean wide){
+        nextImagePage();
         first=null; focusedLabel=""; screenTitle=title; galleryPage=false; wifiPage=false;
         shell=new LinearLayout(host);shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(new android.graphics.drawable.GradientDrawable(
@@ -169,6 +178,7 @@ final class H1Appearance {
     }
     private void showSample(String name){
         if(sample==null)return;
+        sample.setTag(null);
         sample.setImageDrawable(null);
         sample.setVisibility(View.GONE);
         String combined=screenTitle+" "+name;
@@ -176,7 +186,7 @@ final class H1Appearance {
             List<File> images=pictures(host);
             File f=WallpaperRotation.find(images,prefs.getString(PICK,"all"));
             if(f==null&&!images.isEmpty())f=images.get(0);
-            if(f!=null){sample.setImageBitmap(cached(f));sample.setVisibility(View.VISIBLE);}
+            if(f!=null){photoInto(sample,f,400);sample.setVisibility(View.VISIBLE);}
         }else if(combined.contains(t("Приложен","Apps"))||combined.contains("Top Shelf")||combined.contains(t("Главный экран","Home screen"))){
             // A small actual installed app banner, not a fake video preview.
             try{
@@ -532,9 +542,24 @@ final class H1Appearance {
         if(name.startsWith("custom-"))return t("Моё фото","My photo")+" "+name.substring(7,Math.min(13,name.length()));
         return name;
     }
-    private Bitmap cached(File f){
-        String key=f.getAbsolutePath()+":"+f.lastModified();Bitmap b=thumbnails.get(key);
-        if(b==null){b=thumb(f,400);if(b!=null)thumbnails.put(key,b);}return b;
+    private void photoInto(ImageView view,File f,int size){
+        final Object request=new Object();
+        final int generation=imagePage;
+        final String key=f.getAbsolutePath()+":"+f.lastModified();
+        view.setTag(request);view.setImageDrawable(null);
+        Bitmap existing=size==400?thumbnails.get(key):null;
+        if(existing!=null){view.setImageBitmap(existing);return;}
+        imageWorker.execute(()->{
+            Bitmap bitmap=thumb(f,size);
+            if(bitmap==null)return;
+            host.runOnUiThread(()->{
+                if(generation!=imagePage || view.getTag()!=request || !view.isAttachedToWindow()){
+                    bitmap.recycle();return;
+                }
+                if(size==400)thumbnails.put(key,bitmap);
+                view.setImageBitmap(bitmap);
+            });
+        });
     }
     private void gallery(){
         List<File> files=pictures(host);
@@ -569,13 +594,15 @@ final class H1Appearance {
                     text.setPadding(dp(5),dp(7),dp(5),dp(3));card.addView(text);
                 }
                 File f=files.get(i);
-                ((ImageView)card.getChildAt(0)).setImageBitmap(cached(f));
+                photoInto((ImageView)card.getChildAt(0),f,400);
                 ((TextView)card.getChildAt(1)).setText((active&&chosen.equals(f.getName())?"✓  ":"")+photoName(f));
                 card.setContentDescription(photoName(f));return card;
             }
         });
-        grid.setOnItemClickListener((p,v,i,id)->enter(()->photo(files.get(i))));
-        all.requestFocus();
+        grid.setOnItemClickListener((p,v,i,id)->{gallerySelection=i;enter(()->photo(files.get(i)));});
+        if(gallerySelection>=0&&!files.isEmpty()){
+            grid.setSelection(Math.min(gallerySelection,files.size()-1));grid.requestFocus();
+        }else all.requestFocus();
     }
     private TextView action(String title,Runnable run){
         TextView b=label(title,16,0xFFFFFFFF);b.setGravity(android.view.Gravity.CENTER);
@@ -586,18 +613,21 @@ final class H1Appearance {
         LinearLayout body=(LinearLayout)shell.getChildAt(3);body.removeAllViews();
         LinearLayout content=new LinearLayout(host);content.setOrientation(LinearLayout.VERTICAL);
         body.addView(content,new LinearLayout.LayoutParams(-1,-1));
-        ImageView img=new ImageView(host);img.setScaleType(ImageView.ScaleType.FIT_CENTER);img.setImageBitmap(thumb(f,1280));
+        ImageView img=new ImageView(host);img.setScaleType(ImageView.ScaleType.FIT_CENTER);
         content.addView(img,new LinearLayout.LayoutParams(-1,0,1));
+        photoInto(img,f,1280);
         LinearLayout buttons=new LinearLayout(host);LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(47));bp.topMargin=dp(10);content.addView(buttons,bp);
         TextView use=action(t("Установить","Use"),()->{save(MODE,"gallery");save(PICK,f.getName());back();});
         buttons.addView(use,new LinearLayout.LayoutParams(0,-1,1));
         TextView preview=action(t("На весь экран","Full screen"),()->{
             // Preview the photo without writing any setting; Back restores this page.
             enter(()->{
+                nextImagePage();
                 android.widget.FrameLayout fullscreen=new android.widget.FrameLayout(host);fullscreen.setBackgroundColor(0xFF000000);
-                ImageView full=new ImageView(host);full.setScaleType(ImageView.ScaleType.FIT_CENTER);full.setImageBitmap(thumb(f,1920));
+                ImageView full=new ImageView(host);full.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 fullscreen.addView(full,new android.widget.FrameLayout.LayoutParams(-1,-1));
                 full.setFocusable(true);full.setOnClickListener(v->back());host.setContentView(fullscreen);full.requestFocus();
+                photoInto(full,f,1920);
             });
         });LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1);p.leftMargin=dp(10);buttons.addView(preview,p);
         if(f.getName().startsWith("custom-")){

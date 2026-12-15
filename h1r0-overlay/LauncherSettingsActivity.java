@@ -32,4 +32,8 @@ public final class LauncherSettingsActivity extends Activity {
         if(requestCode==H1Appearance.WIFI_PERMISSION)appearance.wifiPermissionResult();
     }
     @Override public void onBackPressed(){if(!appearance.back())finish();}
+    @Override protected void onDestroy(){
+        if(appearance!=null)appearance.close();
+        super.onDestroy();
+    }
 }
