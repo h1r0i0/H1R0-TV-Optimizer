@@ -50,6 +50,13 @@ public final class HomeActivity extends Activity {
     private boolean suppressArtwork;
     private TextView shelfTitle;
     private TextView shelfDetail;
+    private final List<ArtworkView> visibleArtwork = new ArrayList<>();
+
+    private static final class ArtworkView {
+        final ImageView image;
+        final TextView label;
+        ArtworkView(ImageView image, TextView label) { this.image = image; this.label = label; }
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -74,7 +81,7 @@ public final class HomeActivity extends Activity {
             suppressWallpaper = true;
             suppressArtwork = true;
             dropWallpaper();
-            // Avoid rebuilding artwork on memory-pressure callbacks. The next render uses Lite mode.
+            dropArtwork();
         }
     }
 
@@ -83,6 +90,17 @@ public final class HomeActivity extends Activity {
         suppressWallpaper = true;
         suppressArtwork = true;
         dropWallpaper();
+        dropArtwork();
+    }
+
+    private void dropArtwork() {
+        for (ArtworkView view : visibleArtwork) {
+            view.image.setImageDrawable(null);
+            view.image.setVisibility(View.GONE);
+            view.label.setVisibility(View.VISIBLE);
+            view.label.setTextSize(18);
+        }
+        visibleArtwork.clear();
     }
 
     private void dropWallpaper() {
@@ -95,6 +113,9 @@ public final class HomeActivity extends Activity {
 
     private void releaseContent() {
         dropWallpaper();
+        dropArtwork();
+        shelfTitle = null;
+        shelfDetail = null;
         if (renderedRoot != null) {
             renderedRoot.removeAllViews();
             renderedRoot = null;
@@ -109,7 +130,8 @@ public final class HomeActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         renderedRoot = root;
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[] {0xff272438, 0xff191b25, 0xff101016}));
+            blue ? new int[] {0xff22364a, 0xff19242f, 0xff101016} :
+                new int[] {0xff272438, 0xff191b25, 0xff101016}));
         File art = new File(getFilesDir(), "wallpaper.jpg");
         // Lite mode is the default even for users who previously imported art.
         // Wallpapers are a separate opt-in; memory pressure overrides it.
@@ -237,8 +259,11 @@ public final class HomeActivity extends Activity {
         if (apps.isEmpty()) rows.addView(text(showHidden ? "Список скрытых приложений пуст" :
             "Установленные ТВ-приложения появятся здесь", 18));
         if (row != null) {
-            for (int i = row.getChildCount(); i < columns; i++)
-                row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(tileHeight), 1));
+            for (int i = row.getChildCount(); i < columns; i++) {
+                LinearLayout.LayoutParams placeholder = new LinearLayout.LayoutParams(0, dp(tileHeight), 1);
+                placeholder.setMargins(dp(8), dp(8), dp(8), dp(8));
+                row.addView(new View(this), placeholder);
+            }
         }
 
         if (pages > 1) {
@@ -284,7 +309,7 @@ public final class HomeActivity extends Activity {
     private boolean artworkEnabled() {
         ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
         boolean capable = manager != null && !manager.isLowRamDevice() && manager.getMemoryClass() >= 128;
-        return !suppressArtwork && preferences.getBoolean("artworkEnabled", capable);
+        return capable && !suppressArtwork && preferences.getBoolean("artworkEnabled", false);
     }
 
     // Only visible tiles hold small, local app artwork; do not retain a cross-page cache.
@@ -326,6 +351,14 @@ public final class HomeActivity extends Activity {
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             tile.addView(image, new FrameLayout.LayoutParams(-1, -1));
+            TextView fallback = text((entry.starred ? "★ " : "") + entry.label, 18);
+            fallback.setGravity(Gravity.CENTER);
+            fallback.setMaxLines(2);
+            fallback.setEllipsize(TextUtils.TruncateAt.END);
+            fallback.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            fallback.setVisibility(View.GONE);
+            tile.addView(fallback, new FrameLayout.LayoutParams(-1, -1));
+            visibleArtwork.add(new ArtworkView(image, fallback));
         } else {
             LinearLayout inner = new LinearLayout(this);
             inner.setOrientation(LinearLayout.VERTICAL);
@@ -333,8 +366,9 @@ public final class HomeActivity extends Activity {
             inner.setPadding(dp(8), dp(4), dp(8), dp(4));
             inner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             Bitmap icon = artwork ? tileArtwork(entry, false) : null;
+            ImageView image = null;
             if (icon != null) {
-                ImageView image = new ImageView(this);
+                image = new ImageView(this);
                 image.setImageBitmap(icon);
                 image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 int edge = Math.min(50, height / 2);
@@ -346,11 +380,12 @@ public final class HomeActivity extends Activity {
             label.setEllipsize(TextUtils.TruncateAt.END);
             label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             inner.addView(label, new LinearLayout.LayoutParams(-1, -2));
+            if (image != null) visibleArtwork.add(new ArtworkView(image, label));
             tile.addView(inner, new FrameLayout.LayoutParams(-1, -1));
         }
         tile.setOnFocusChangeListener((v, focused) -> {
-            paintTile(tile, focused, artwork);
-            if (focused) {
+            paintTile(tile, focused, artwork && !suppressArtwork);
+            if (focused && shelfTitle != null && shelfDetail != null) {
                 selectedApp = entry.key;
                 shelfTitle.setText(entry.label);
                 shelfDetail.setText((entry.starred ? "Избранное · " : "") +
@@ -365,8 +400,13 @@ public final class HomeActivity extends Activity {
         GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
             focused ? new int[] {0xff575364, 0xff37303f} : new int[] {0xff373644, 0xff252630});
         surface.setCornerRadius(dp(16));
-        surface.setStroke(dp(1), focused ? 0xffece8f5 : 0x33ffffff);
         tile.setBackground(surface);
+        // Foreground stroke remains visible above opaque app banners.
+        GradientDrawable outline = new GradientDrawable();
+        outline.setColor(Color.TRANSPARENT);
+        outline.setCornerRadius(dp(16));
+        outline.setStroke(dp(focused ? 3 : 1), focused ? 0xffece8f5 : 0x33ffffff);
+        tile.setForeground(outline);
         tile.setTranslationZ(focused ? dp(8) : 0);
         tile.animate().cancel();
         float scale = focused ? 1.06f : 1f;
@@ -462,7 +502,9 @@ public final class HomeActivity extends Activity {
                 } else if (index == 4) {
                     preferences.edit().putBoolean("wallpaperEnabled", false).putBoolean("artworkEnabled", false).apply();
                 } else if (index == 6) {
-                    if (suppressArtwork) message("Иконки временно отключены из-за нехватки памяти.");
+                    ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                    if (suppressArtwork || manager == null || manager.isLowRamDevice() || manager.getMemoryClass() < 128)
+                        message("Иконки недоступны: недостаточный бюджет памяти.");
                     else preferences.edit().putBoolean("artworkEnabled", true).apply();
                 } else if (!suppressWallpaper) {
                     preferences.edit().putBoolean("wallpaperEnabled", true).apply();
