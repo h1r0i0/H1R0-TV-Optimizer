@@ -1,5 +1,33 @@
 using H1R0.TV;
 
+if (args is ["--android-capabilities", var capabilityAdb, var capabilitySerial, var expectedSdk])
+{
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+    var client = new AdbClient(new AdbProcess(capabilityAdb));
+    var selected = (await client.DevicesAsync(deadline.Token)).Single(x => x.Id == capabilitySerial && x.Ready);
+    var snapshot = await new AndroidCapabilities(client).CollectAsync(selected, deadline.Token);
+    Console.WriteLine($"Android {snapshot.AndroidVersion}, SDK {snapshot.Sdk}, {snapshot.ProductDevice}, HOME: {snapshot.HomeResolver}");
+    foreach (var capability in snapshot.Capabilities)
+        Console.WriteLine($"{capability.Name}: {capability.Evidence}");
+    foreach (var route in snapshot.Routes)
+        Console.WriteLine($"{route.Feature}: {route.Method}");
+    var model = (await client.ReadAsync(selected.Id, deadline.Token, "getprop", "ro.product.model")).Output.Trim();
+    var fingerprint = (await client.ReadAsync(selected.Id, deadline.Token, "getprop", "ro.build.fingerprint")).Output.Trim();
+    var manufacturer = (await client.ReadAsync(selected.Id, deadline.Token, "getprop", "ro.product.manufacturer")).Output.Trim();
+    if (manufacturer is "" or "unknown")
+        manufacturer = (await client.ReadAsync(selected.Id, deadline.Token, "getprop", "ro.product.vendor.manufacturer")).Output.Trim();
+    var fixtureManufacturer = manufacturer is "" or "unknown" ? null : manufacturer;
+    if (snapshot.Sdk != int.Parse(expectedSdk) || !snapshot.InstanceMarkerObserved ||
+        snapshot.Model is null || snapshot.Model != model || snapshot.Fingerprint is null || snapshot.Fingerprint != fingerprint ||
+        snapshot.Manufacturer != fixtureManufacturer || snapshot.IdentityObserved != (fixtureManufacturer is not null))
+        throw new InvalidOperationException("The selected TV image did not provide the expected SDK and identity evidence.");
+    foreach (var feature in new[] { "android-tv", "current-user", "package-inventory", "network-interfaces", "memory", "storage", "processes" })
+        if (snapshot.EvidenceFor(feature) != CapabilityEvidence.ObservedRead)
+            throw new InvalidOperationException($"Required TV read probe failed: {feature}.");
+    Console.WriteLine("PASS official TV image: read-only capability discovery");
+    return 0;
+}
+
 if (args is ["--android-tv", var adbPath, var serial, var launcherApk, var mode])
 {
     Check(mode is "standard" or "lab");

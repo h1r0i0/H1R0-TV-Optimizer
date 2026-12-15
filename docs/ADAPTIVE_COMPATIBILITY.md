@@ -1,18 +1,55 @@
-# Adaptive Android compatibility — stage 1
+# Адаптивная совместимость Android TV и Google TV
 
-Priority device: Xiaomi Mi Box S first generation (MDZ-22-AB / MIBOX4). Actual firmware is still unknown. Android TV versions 5–16 are a research target, not a support guarantee.
+Целевой диапазон Android 5–16 (от API 21 до API 36). Фактический результат зависит от прошивки, активного пользователя, оболочки ADB и доступных сервисов. На неизвестной прошивке сканирование использует те же безопасные пробы. Оно не требует совпадения с каталогом прошивок.
 
-`AndroidCapabilities.CollectAsync(Device, CancellationToken)` uses the selected, authorized ADB transport. No writes. It returns SDK, model, fingerprint, Android user, read evidence and a HOME resolver method (`CmdPackage`, `Pm`, `Unknown`). It verifies that the fingerprint/user did not change during the scan. Missing identity is not proof of compatibility. A transport ID pins a running ADB server connection, not a cloned-device identity.
+## API
 
-Evidence:
-- ObservedRead: a narrowly defined read returned expected data.
-- AdvertisedOnly: help text lists command syntax, not permission or safety.
-- Unknown: no reliable evidence; this is not a negative support assertion.
+`AndroidCapabilities.CollectAsync(Device, CancellationToken)` принимает авторизованное устройство из `AdbClient.DevicesAsync`. В Windows команда «Проверить возможности ADB» доступна на вкладке «Диагностика». Каждый вызов выполняет новый набор запросов. Отображаемый отчёт датирован и сбрасывается при изменении выбранного подключения. После первого запуска отчёт обновляется при переподключении того же ТВ и при изменении fingerprint, который Windows проверяет каждые 30 секунд. Метод `IsFirmwareCurrentAsync` проверяет привязку к ADB-транспорту и совпадение fingerprint для отображения. Другим модулям для новых решений следует вызывать `CollectAsync`.
 
-Capability names: android-tv, package-inventory, home-resolver, package-disable-syntax, package-default-state-syntax, home-selection-syntax, home-role-read, home-role-selection-syntax, private-dns-mode-read.
+`AndroidCapabilitySnapshot` возвращает версию Android, SDK, производителя, модель, идентификаторы продукта/устройства, аппаратную ревизию, отображаемую версию сборки, fingerprint, активного Android-пользователя, метод определения HOME и сведения по отдельным возможностям. У отсутствующих полей значение `null`. `IdentityObserved` показывает, что в пределах пробы удалось увидеть основные атрибуты. Это локальное наблюдение, без криптографической идентификации устройства. `InstanceMarkerObserved` показывает, что прочитан хотя бы один локальный маркер экземпляра. Серийный номер, UUID загрузки и Android ID в отчёт не включаются.
 
-Integration contract for Codex: consume the snapshot for diagnostics and UI, select read adapters by observed method, and maintain strict per-operation identity, state, rollback and protection checks. No system package disable, DNS write or HOME replacement based on capability evidence alone. Unrecognized or missing evidence must remain visible as unknown. Do not retain snapshots across reconnect, firmware/user changes or ADB replacement. Do not attempt arbitrary command strings from the AI, user or firmware output.
+Для проверки функции используйте `EvidenceFor(name)`. `Routes` показывает точный наблюдавшийся вариант для проб с несколькими методами. Это описания для отчёта. Команды остаются фиксированными в исходном коде. Для HOME используйте `HomeResolver` и `ResolvedHome`.
 
-Next: additional legacy read adapters; matrix of real Android TV images; use the existing exact firmware catalog only for verified mutation rules. Mi Box Android 9/12 must be tested separately. The current launcher APK minSdk is 26; support for Android 5–7 cannot be claimed. Firmware flashing remains hardware-specific. Unit tests are not physical tests, no release approval.
+| Возможность | Ключ | Порядок проверок |
+| --- | --- | --- |
+| Активный пользователь | `current-user` | `am get-current-user`, `cmd activity get-current-user`, однозначный пользователь в `dumpsys activity users` |
+| Системные признаки ТВ | `package-features`, `android-tv` | `pm list features` или `cmd package list features`, явный признак Leanback/TV |
+| Пакеты пользователя | `package-inventory` | `pm list packages --user`, затем `cmd package list packages --user`. При неизвестном user ID проба не выполняется |
+| HOME | `home-resolver`, `home-role-read` | `cmd package resolve-activity`, `pm resolve-activity`, чтение роли через `dumpsys role`. Системное окно выбора считается неопределённым результатом |
+| Справка по изменениям | `package-disable-syntax`, `package-default-state-syntax`, `home-selection-syntax`, `home-role-selection-syntax` | Только справка Package Manager и Role Manager |
+| Сеть | `network-interfaces`, `network-ipv4-routes`, `network-ipv6-routes`, `private-dns-mode-read` | Краткий и полный вывод `ip`, запасной `netcfg`, маршруты отдельно по семействам, чтение настройки DNS |
+| Ресурсы | `memory`, `storage`, `cpu`, `processes` | `/proc/meminfo`, `df` с подтверждением единиц, запасной `stat -f`, восемь счётчиков из `/proc/stat`, `ps -A` или `ps` с фактической строкой процесса |
+| Системные службы | `thermal`, `system-log` | `dumpsys thermalservice` или `hardware_properties`, ограниченная проба `logcat` |
 
-Previous combined CI: Windows 48/48; emulator ordinary launcher, D-pad and rollback passed, permanent HOME after reboot failed (stock state returned to 0). This module does not claim to fix reboot persistence.
+- `ObservedRead` означает, что прочитаны данные ожидаемого формата.
+- `AdvertisedOnly` означает, что команда упоминается в справке.
+- `Unknown` покрывает отсутствие службы, запрет доступа, неожиданный формат и отсутствие данных. Пустая таблица маршрутов и неустановленный Private DNS также могут давать `Unknown`.
+
+## Границы и актуальность
+
+Все пробы идут через авторизованный `adb -t`. Движок сверяет выбранный транспорт перед началом и заново подтверждает его после сбора. В начале и конце сравниваются свойства устройства, серийный номер, активный Android-пользователь и доступные признаки экземпляра: UUID загрузки и Android ID активного пользователя. При расхождении сбор завершается ошибкой. Время сканирования ограничен тайм-аутами ADB и общим сроком в две минуты. При отсутствии `transport_id` нужен актуальный клиент Platform Tools. Резервного обращения по сетевому адресу или серийному номеру во время сканирования нет. Клоны с одинаковыми доступными признаками и переиспользованным транспортом остаются ограничением, особенно если UUID загрузки закрыт.
+
+Совместимость чтения не даёт разрешения менять HOME, пакеты, DNS или прошивку. Для таких операций действуют независимые ограничения, точное сопоставление прошивки, проверка ролей/зависимостей, согласование плана и восстановление. Подключать снимок в качестве пропуска к изменениям запрещено. Ветка лаунчера может переиспользовать парсер роли после согласования общего интерфейса.
+
+## Матрица проверок
+
+| Среда | Что проверяется | Статус |
+| --- | --- | --- |
+| Имитатор ADB, API 21 | Старая форма Activity Manager и PM, ошибка с exit 0, отсутствие разрешений, CRLF и запасные команды | Проверено автоматическими тестами |
+| Имитатор ADB, API 28/31 | Профиль ответов MIBOX4/oneday, выбор PM/HOME по ответу, раздельные роли и DNS | Проверено автоматическими тестами |
+| Имитатор ADB | Замена транспорта до и во время сбора, смена fingerprint, перезагрузка с тем же transport_id, неоднозначный ADB, неполные и двусмысленные ответы | Проверено автоматическими тестами |
+| Официальные образы Android TV API 26, 28, 31 и Google TV API 36 | Реальные ADB-чтения после загрузки AVD, TV-признаки, пользователь, инвентарь, интерфейсы, память, хранилище, процессы | Все четыре прошли на `e41912a`. [Основная матрица](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49404861891) |
+| Официальный Android TV API 25 | Те же обязательные пробы чтения | Пройдено на `e41912a`. [Legacy-матрица](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49404861179/job/152064196650) |
+| Официальный Android TV API 21 | Попытка запуска классического AVD | Гость не дошёл до ADB. Последняя попытка с исправлением конфигурации не стартовала из-за биллинга Actions. [Журнал классического AVD](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49405734274/job/152067305166) |
+| Реальные ТВ Xiaomi Mi Box S MDZ-22-AB, MIBOX4 / oneday, Android 9 и 12 | Подтвердить торговую модель отдельно от свойств продукта, затем записать fingerprint и результат каждой пробы для каждой прошивки | Физические испытания не проводились |
+| Прочие версии Android и прошивки OEM | Поведение зависит от разрешений и формата ответа | По отдельным образам и моделям требуется проверка |
+
+Для повторения на уже запущенном авторизованном образе: `dotnet run --project tests/Tests -c Release -- --android-capabilities <adb> <serial> <SDK>`. Отдельный сценарий CI выходит после read-only пробы и не устанавливает APK.
+
+Основа движка и тестов перенесена из `c4bac073`, закрепление транспорта из `5d45dc9`. Справочники [Android Debug Bridge](https://developer.android.com/tools/adb) и [Android Virtual Device](https://developer.android.com/studio/run/managing-avds).
+
+### Дополнительные legacy-образы
+
+В официальном [каталоге SDK Android TV](https://dl.google.com/android/repository/sys-img/android-tv/sys-img2-3.xml) есть x86-образы API 21 и API 25. Режим `legacy` отдельного workflow прогоняет их с теми же обязательными проверками чтения. Для старого `df` добавлены точные разборы вывода Android Toolbox, включая явные размерности и проверку пути `/data`. [AOSP Android Toolbox df](https://android.googlesource.com/platform/system/core/+/android-6.0.0_r1/toolbox/df.c)
+
+После явной передачи `kernel-qemu` современный backend подтвердил вторую причину отказа: ядро образа старше минимальной поддерживаемой версии Linux 3.10. Для этой пробы добавлен официальный архив SDK Tools 25.2.5 с закреплённым SHA-256 и классическим движком. Он применяется только на временном CI-раннере к SDK-образу без Ranchu-ядра. [Отказ современного backend](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49405260384/job/152065607361) · [AOSP SDK Tools 25.2.5](https://android.googlesource.com/platform/prebuilts/fullsdk-linux/tools/+/03094569a3af235f9a154c4df4f2792b85298dcf)

@@ -23,6 +23,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private Device? selectedDevice;
     private Discovery? selectedService;
     private Report? report;
+    private IReadOnlyList<DiagnosticSection> capabilitySections = [];
+    private AndroidCapabilitySnapshot? capabilitySnapshot;
+    private string? capabilityTarget;
+    private DateTimeOffset nextCapabilityCheck;
     private string search = "";
     private string status = "Выберите официальные Android Platform Tools.";
     private string adbPath = "Путь к ADB не указан.";
@@ -38,11 +42,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ICommand Connect { get; }
     public ICommand Pair { get; }
     public ICommand Diagnose { get; }
+    public ICommand DiagnoseCapabilities { get; }
     public ICommand Cancel { get; }
 
     public IReadOnlyList<Device> Devices { get; private set; } = [];
     public IReadOnlyList<Discovery> Services { get; private set; } = [];
-    public IEnumerable<DiagnosticSection> Sections => report?.Sections ?? [];
+    public IEnumerable<DiagnosticSection> Sections => capabilitySections.Concat(report?.Sections ?? []);
     public IEnumerable<PackageInfo> FilteredPackages => report?.Packages
         .Where(x => x.Name.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)) ?? [];
     public string ReportOwner => report is null ? "Выберите устройство и соберите диагностику." :
@@ -67,7 +72,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (updatingDevices) return;
             var previous = selectedDevice;
             if (!Set(ref selectedDevice, value)) return;
-            if (previous?.Id != value?.Id || value?.Ready != true)
+            if (value is not null && value.Id != capabilityTarget) capabilityTarget = null;
+            ClearCapabilities();
+            nextCapabilityCheck = DateTimeOffset.MinValue;
+            if (previous != value || value?.Ready != true)
             {
                 SetReport(null);
                 ClearPlan();
@@ -148,6 +156,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             SetReport(result);
             Status = $"Диагностика завершена. Пакетов в отчёте: {result.Packages.Count}.";
         }), _ => CanUseAdb && SelectedDevice?.Ready == true);
+        DiagnoseCapabilities = new ActionCommand(_ => RunAsync(async token =>
+        {
+            var device = SelectedDevice!;
+            capabilityTarget = device.Id;
+            await RefreshCapabilitiesAsync(token, force: true);
+        }), _ => CanUseAdb && SelectedDevice?.Ready == true);
         Cancel = new ActionCommand(_ => { active?.Cancel(); return Task.CompletedTask; }, _ => active is not null);
 
         InitializeOptimization();
@@ -196,6 +210,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void SetAdb(string path)
     {
         adb = new AdbClient(new AdbProcess(path));
+        capabilityTarget = null;
+        ClearCapabilities();
         reconnectTarget = null;
         reconnectAttempts = 0;
         AdbPath = path;
@@ -229,6 +245,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         await RefreshAsync(token, false);
         await CheckInterruptedHomeAsync(token);
+        await RefreshCapabilitiesAsync(token);
         if (reconnectTarget is not { } target) return;
         var state = Devices.FirstOrDefault(x => x.Id == target.Id);
         if (state?.Ready == true) { reconnectAttempts = 0; return; }
@@ -292,6 +309,75 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         Notify(nameof(LocalDiagnosticSummary));
         Notify(nameof(PackageExplanation));
         AiResult = "";
+    }
+
+    private void SetCapabilities(IReadOnlyList<DiagnosticSection> value)
+    {
+        capabilitySections = value;
+        Notify(nameof(Sections));
+    }
+
+    private void ClearCapabilities()
+    {
+        capabilitySnapshot = null;
+        SetCapabilities([]);
+    }
+
+    private async Task RefreshCapabilitiesAsync(CancellationToken token, bool force = false)
+    {
+        if (SelectedDevice is not { Ready: true } device || device.Id != capabilityTarget ||
+            (!force && DateTimeOffset.Now < nextCapabilityCheck)) return;
+        nextCapabilityCheck = DateTimeOffset.Now.AddSeconds(30);
+        var service = new AndroidCapabilities(adb!);
+        try
+        {
+            if (!force && capabilitySnapshot is { } current &&
+                await service.IsFirmwareCurrentAsync(device, current, token)) return;
+            ClearCapabilities();
+            var snapshot = await service.CollectAsync(device, token);
+            if (SelectedDevice != device) return;
+            capabilitySnapshot = snapshot;
+            SetCapabilities(DescribeCapabilities(snapshot));
+            if (force) Status = "Проверка возможностей завершена.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException)
+        {
+            ClearCapabilities();
+            if (force) Status = ex.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            ClearCapabilities();
+            if (token.IsCancellationRequested) throw;
+            if (force) Status = "Проверка возможностей превысила допустимое время.";
+        }
+        finally
+        {
+            nextCapabilityCheck = DateTimeOffset.Now.AddSeconds(30);
+        }
+    }
+
+    private static DiagnosticSection[] DescribeCapabilities(AndroidCapabilitySnapshot snapshot)
+    {
+        var limits = snapshot.IdentityObserved ? "Идентификация наблюдалась" : "Идентификация неполная";
+        var methods = snapshot.Routes.ToDictionary(route => route.Feature, route => route.Method);
+        return [
+            new("Проверка возможностей ADB", $"{DateTimeOffset.Now:g} · {limits}"),
+            new("Производитель и модель", snapshot.Model is { } model ? $"{snapshot.Manufacturer} {model}".Trim() : null),
+            new("Версия Android", snapshot.AndroidVersion is { } version ? $"{version} · API {snapshot.Sdk}" : null),
+            new("Прошивка", snapshot.BuildDisplay),
+            new("Build fingerprint", snapshot.Fingerprint),
+            new("Продукт и код устройства", string.Join(" / ", new[] { snapshot.ProductName, snapshot.ProductDevice }.OfType<string>())),
+            new("Аппаратная ревизия", snapshot.HardwareRevision),
+            new("Главный экран", snapshot.ResolvedHome is { } home ? $"{home} ({snapshot.HomeResolver})" : null),
+            .. snapshot.Capabilities.Select(item => new DiagnosticSection(item.Name, item.Evidence switch
+            {
+                CapabilityEvidence.ObservedRead => methods.TryGetValue(item.Name, out var method)
+                    ? $"Чтение подтверждено · {method}" : "Чтение подтверждено",
+                CapabilityEvidence.AdvertisedOnly => "Синтаксис указан в справке",
+                _ => "Возможность не подтверждена"
+            }))
+        ];
     }
 
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)

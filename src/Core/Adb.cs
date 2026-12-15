@@ -78,6 +78,7 @@ public sealed class AdbProcess : IAdbTransport
 
 public record Device(string Id, string State, string? Model)
 {
+    internal string? TransportId { get; init; }
     public bool Ready => State == "device";
     public string Label => $"{Model ?? "Устройство"} · {Id} · {State switch
     {
@@ -120,7 +121,8 @@ public sealed class AdbClient(IAdbTransport transport)
             .Select(Fields).Where(parts => parts.Length >= 2 && Serial.IsMatch(parts[0]) &&
                 parts[1] is "device" or "offline" or "unauthorized" or "recovery" or "sideload" or "no")
             .Select(parts => new Device(parts[0], parts[1],
-                parts.FirstOrDefault(x => x.StartsWith("model:", StringComparison.Ordinal))?[6..].Replace('_', ' ')))
+                parts.FirstOrDefault(x => x.StartsWith("model:", StringComparison.Ordinal))?[6..].Replace('_', ' '))
+                { TransportId = ReadTransportId(parts) })
             .ToArray();
     }
 
@@ -133,15 +135,20 @@ public sealed class AdbClient(IAdbTransport transport)
         var rows = Lines(result.Output).Select(Fields).Where(x => x.Length >= 2 && x[0] == id).ToArray();
         if (rows.Length != 1 || rows[0][1] != "device")
             throw new InvalidOperationException("Транспорт ADB недоступен или неоднозначен.");
-        var ids = rows[0].Where(x => x.StartsWith("transport_id:", StringComparison.Ordinal)).ToArray();
-        if (ids.Length != 1 || !ulong.TryParse(ids[0]["transport_id:".Length..], NumberStyles.None,
-            CultureInfo.InvariantCulture, out var number) || number == 0)
-            throw new InvalidOperationException("ADB не подтвердил transport_id.");
-        var transportId = number.ToString(CultureInfo.InvariantCulture);
+        var transportId = ReadTransportId(rows[0]) ??
+            throw new InvalidOperationException("ADB не подтвердил transport_id. Проверьте версию Platform Tools.");
         var pinned = new AdbClient(new PinnedTransport(transport, id, transportId));
         if (!await pinned.IsReadyAsync(id, token))
             throw new InvalidOperationException("Закреплённый транспорт ADB потерян.");
         return (pinned, transportId);
+    }
+
+    private static string? ReadTransportId(string[] fields)
+    {
+        var ids = fields.Where(x => x.StartsWith("transport_id:", StringComparison.Ordinal)).ToArray();
+        return ids.Length == 1 && ulong.TryParse(ids[0]["transport_id:".Length..], NumberStyles.None,
+            CultureInfo.InvariantCulture, out var number) && number > 0
+            ? number.ToString(CultureInfo.InvariantCulture) : null;
     }
 
     private sealed class PinnedTransport(IAdbTransport underlying, string serial, string transportId) : IAdbTransport

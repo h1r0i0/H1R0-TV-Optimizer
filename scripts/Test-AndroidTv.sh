@@ -11,7 +11,11 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 
 "$tools/sdkmanager" --licenses < <(yes) > /dev/null
-"$tools/sdkmanager" --install emulator platform-tools platforms\;android-36 build-tools\;36.0.0 "$image"
+packages=(emulator platform-tools "$image")
+if [[ ${H1R0_CAPABILITY_PROBE:-0} != 1 ]]; then
+    packages+=(platforms\;android-36 build-tools\;36.0.0)
+fi
+"$tools/sdkmanager" --install "${packages[@]}"
 "$tools/avdmanager" create avd --force --name "$name" --package "$image" --device tv_1080p <<< no
 df -h "$ANDROID_AVD_HOME"
 if [ "$(df --output=avail -k "$ANDROID_AVD_HOME" | tail -1)" -lt 8388608 ]; then
@@ -22,13 +26,38 @@ fi
 adb="$sdk/platform-tools/adb"
 "$adb" start-server
 log=${RUNNER_TEMP:-/tmp}/h1r0-android-tv.log
-"$sdk/emulator/emulator" -avd "$name" -port 5554 -no-window -gpu swiftshader_indirect \
-    -no-snapshot -noaudio -no-boot-anim -no-metrics > "$log" 2>&1 &
+emulator="$sdk/emulator/emulator"
+emulator_args=(-gpu swiftshader_indirect -no-metrics)
+if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
+    image_dir="$sdk/${image//;/\/}"
+    if [[ ! -f "$image_dir/kernel-ranchu" && ! -f "$image_dir/kernel-ranchu-64" && -f "$image_dir/kernel-qemu" ]]; then
+        # Lollipop TV ships a Goldfish kernel that requires the classic engine.
+        tools_root=$(mktemp -d)
+        curl --fail --silent --show-error --retry 2 --max-time 180 \
+            https://dl.google.com/android/repository/tools_r25.2.5-linux.zip -o "$tools_root/tools.zip"
+        echo "577516819c8b5fae680f049d39014ff1ba4af870b687cab10595783e6f22d33e  $tools_root/tools.zip" | sha256sum --check
+        unzip -q "$tools_root/tools.zip" -d "$tools_root"
+        emulator="$tools_root/tools/emulator"
+        # Classic software display rejects the full 1080p TV skin without GPU emulation.
+        emulator_args=(-engine classic -gpu off -skin 720x480 -kernel "$image_dir/kernel-qemu")
+    fi
+fi
+"$emulator" -avd "$name" -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim \
+    "${emulator_args[@]}" > "$log" 2>&1 &
 emulator_pid=$!
 
 cleanup() {
     local status=$?
-    if [ "$status" -ne 0 ]; then tail -100 "$log" >&2; fi
+    if [ "$status" -ne 0 ]; then
+        if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
+            tail -100 "$log" | sed '/Sending adb public key/d; /qemu\.adb\.pubkey/d' >&2
+            for command in 'df -k /data' 'df -P -k /data' 'stat -f -c %a:%S /data'; do
+                timeout 10 "$adb" -s "$serial" shell "$command" >&2 || true
+            done
+        else
+            tail -100 "$log" >&2
+        fi
+    fi
     if kill -0 "$emulator_pid" 2>/dev/null; then
         timeout 10 "$adb" -s "$serial" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
     fi
@@ -57,11 +86,12 @@ while (( SECONDS < deadline )); do
     if [[ "$boot" == 1 ]]; then
         user_state=$(probe am get-started-user-state 0 || true)
         features=$(probe pm list features || true)
-        if [[ "$user_state" == RUNNING_UNLOCKED && "$features" == *'feature:android.software.leanback'* ]]; then
+        if [[ "$features" == *'feature:android.software.leanback'* ]] &&
+           [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 || "$user_state" == RUNNING_UNLOCKED ]]; then
             manufacturer=$(probe getprop ro.product.manufacturer || true)
             model=$(probe getprop ro.product.model || true)
             fingerprint=$(probe getprop ro.build.fingerprint || true)
-            if [[ -z "$manufacturer" || -z "$model" || -z "$fingerprint" ]]; then
+            if [[ ${H1R0_CAPABILITY_PROBE:-0} != 1 && ( -z "$manufacturer" || -z "$model" || -z "$fingerprint" ) ]]; then
                 echo 'Startup identity incomplete; retrying read-only probes.' >&2
                 sleep 3
                 continue
@@ -71,6 +101,12 @@ while (( SECONDS < deadline )); do
             printf 'H1R0 fixture hardware revision=%s\n' "$revision"
             probe wm size
             probe wm density
+            if [[ ${H1R0_CAPABILITY_PROBE:-0} == 1 ]]; then
+                sdk_version="${image#*;android-}"
+                dotnet run --project tests/Tests -c Release -p:RestoreLockedMode=true -- --android-capabilities \
+                    "$adb" "$serial" "${sdk_version%%;*}"
+                exit 0
+            fi
             fixture=$(mktemp -d)
             export H1R0_LAUNCHER_KEY_PASSWORD="$(tr -d '-' < /proc/sys/kernel/random/uuid)"
             pwsh -NoProfile -File scripts/Build-Launcher.ps1 -Output "$fixture/H1R0-Launcher.apk" -Keystore "$fixture/launcher.keystore"

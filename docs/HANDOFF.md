@@ -34,3 +34,29 @@
 ## Разделение работ: адаптивный движок
 
 Codex ведёт AndroidCapabilities и его адаптеры в main, начиная с c4bac07. ChatGPT ведёт независимые модули в chatgpt/launcher-home-fix. Движок не редактируется параллельно. Добавлен локальный детерминированный разбор пяти диагностических признаков во вкладке AI Diagnostics без сети, ключа и передачи данных. Неизвестные признаки не считаются отрицательными. Внешний провайдер по-прежнему требует явного согласия. Новый CI ожидается; физическая приёмка не проводилась.
+
+## Передача движка Android TV
+
+- Точка входа: `src/Core/AndroidCapabilities.cs`, выбор транспорта: `src/Core/Adb.cs`.
+- Windows: «Диагностика» → «Проверить возможности ADB», отрисовка в `src/Desktop/MainViewModel.cs`.
+- Автотесты: `tests/Tests/AndroidCapabilityTests.cs`. Образы TV: отдельный флаг `H1R0_CAPABILITY_PROBE` в `scripts/Test-AndroidTv.sh` и [Android TV Capabilities](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/workflows/android-capabilities.yml).
+- Интерфейс и ограничения: [ADAPTIVE_COMPATIBILITY.md](ADAPTIVE_COMPATIBILITY.md). Независимые замечания по ветке ChatGPT: [LAUNCHER_REVIEW.md](LAUNCHER_REVIEW.md).
+- API 26 и 28 прошли первичный прогон `d11e874`. На API 31 и 36 первичный прогон прошёл до чтения накопителя, затем завершился ошибкой. Добавлены проверки `df -P -k` и `stat -f` с явным размером блока. Физические Xiaomi Mi Box S на Android 9 и 12 остаются отдельным этапом. [Первый прогон](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49402656877)
+
+### Проверки сборки движка
+
+- `e41912a`, Windows x64: 50/50 тестов. Установщик и portable прошли CI-проверку в путях с кириллицей, дополнительно собраны локально со SPDX SBOM и перепроверенными SHA-256. Внутренний локальный каталог `artifacts/optimizer-e41912a/H1R0-TV-Optimizer-0.5.0-beta`; `SOURCE_SHA.txt` находится в родительской папке. Загрузка артефакта Actions в этом проекте отключена условием workflow. [Windows CI](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49404862316)
+- Повтор API 31 и API 36 подтвердил доступность накопителя через `stat -f` при недоступном для разбора результате `df`. На API 26 и API 28 сам Android сообщил `unknown` как производителя. Проверка AVD теперь различает этот штатный пробел и смену экземпляра; она сверяет реальные свойства образа и по-прежнему требует все основные пробы чтения. [Повторный прогон](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49403861300)
+- В первом прогоне API 21 AVD завершился до вызова ADB: текущий эмулятор искал `kernel-ranchu`, архив SDK содержит `kernel-qemu`. В `63bf858` добавлен запуск с собственным ядром этого образа. [Диагностика старта](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49404861179) · [Прогон с явным ядром](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49405260384)
+
+### Текущий результат
+
+- `1b896b3`: 51/51 локальных автотестов, WPF Release собран без предупреждений. Автоматическое обновление отчёта после переподключения и изменения fingerprint проверено имитатором. [Коммит](https://github.com/h1r0i0/H1R0-TV-Optimizer/commit/1b896b3)
+- `e41912a`: все четыре обязательных пробы на официальных образах Android TV API 26, 28, 31 и Google TV API 36 прошли. Прогон Android TV API 25 также прошёл отдельно. [Основная матрица](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49404861891) [API 25](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49404861179/job/152064196650)
+- На API 21 архив SDK Tools 25.2.5 скачался и прошёл проверку хеша. Классический эмулятор отклонил стандартный экран 1080p при отключённой GPU. В `1b896b3` для этой пробы задан размер 720×480. Совместимость API 21 остаётся открытой до полноценного запуска гостя. [Журнал AVD](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49405734274/job/152067305166)
+- GitHub отказался запускать Windows и обе матрицы `1b896b3`: аннотации задач указывают на платежи или лимит расходов авторизованного аккаунта. Проверки не дошли до раннера. После восстановления Actions запустить Windows, обе матрицы и штатный Android TV CI. [Windows](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49406328780) [Основная матрица](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49406328670) [Legacy](https://github.com/h1r0i0/H1R0-TV-Optimizer/actions/runs/49406329103)
+- Открытая проверка физических MDZ-22-AB / MIBOX4 / oneday с Android 9 и 12. Положительные результаты имитатора и AVD в каталог разрешённых модификаций не переносятся.
+
+## Интеграция
+
+Объединены движок 3e7df13 и ветка a7aedef. Сохранены стандартный и лабораторный режимы HOME, проверки PSS, защита восстановления, диагностика APK. CI новой комбинации ещё не подтверждён.
