@@ -35,21 +35,21 @@ jobs:
           "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
           cd upstream/launcher
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease -PlauncherApplicationId=com.h1r0.tvhome.v2polish --no-daemon --console=plain
+          ./gradlew testReleaseUnitTest assembleRelease -PlauncherApplicationId=com.h1r0.tvhome.v2refined --no-daemon --console=plain
       - name: Verify and package
         run: |
           mkdir -p candidate
-          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk candidate/H1R0-TV-V2-Polished.apk
+          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk candidate/H1R0-TV-V2-Refined.apk
           cp upstream/LICENSE candidate/LICENSE.txt
           cp upstream/launcher/FONT-LICENSE-OFL.txt candidate/FONT-LICENSE-OFL.txt
           cp upstream/themes/aerial/CREDITS.md candidate/AERIAL-CREDITS.md
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs candidate/H1R0-TV-V2-Polished.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/H1R0-TV-V2-Polished.apk > candidate/APK_INFO.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs candidate/H1R0-TV-V2-Refined.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging candidate/H1R0-TV-V2-Refined.apk > candidate/APK_INFO.txt
           cat candidate/APK_INFO.txt
           cd candidate
-          sha256sum H1R0-TV-V2-Polished.apk > SHA256SUMS.txt
+          sha256sum H1R0-TV-V2-Refined.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: H1R0-TV-V2-Polished
+          name: H1R0-TV-V2-Refined
           path: candidate/
           retention-days: 7

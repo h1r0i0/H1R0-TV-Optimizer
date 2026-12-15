@@ -4,3 +4,5 @@ Features: independent screensaver photo gallery, thumbnail picker, local image i
 
 ## V2 polish (no V3 scope)
 Full-screen custom settings pages, consistent focus, live values, three-column recycled gallery, localized photo labels, selected-photo indicator, full-screen photo view, gear icon, darker shelf and one visible lower row by default. Android file picker/system settings remain external. Other upstream launcher dialogs outside settings are not redesigned. Separate candidate ID com.h1r0.tvhome.v2polish because prior debug key is not available for an in-place update. Do not remove prior packages or take over HOME before manual validation. No video or new feature expansion in this pass.
+
+V2 refinement: smaller clock and title, actual installed app banner on shelf, darker artwork, no ambient colour wash, two lower rows requested, BrowseHere as fallback if Opera GX is missing, settings contextual picture/banner and focus restoration. These are native lightweight approximations, not Apple's Liquid Glass or live service content. Test build has new application ID due ephemeral signing; physical test required.

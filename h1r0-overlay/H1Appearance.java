@@ -48,17 +48,22 @@ final class H1Appearance {
     private Runnable page;
     private LinearLayout shell, left, detail;
     private TextView hint, status;
+    private ImageView sample;
+    private String screenTitle="";
+    private final java.util.IdentityHashMap<Runnable,String> focusByPage=new java.util.IdentityHashMap<>();
+    private String focusedLabel="";
+    private boolean galleryPage;
     private View first;
     
     private final android.util.LruCache<String,Bitmap> thumbnails=new android.util.LruCache<String,Bitmap>(1536*1024){
         @Override protected int sizeOf(String k,Bitmap b){return b.getAllocationByteCount();}
     };
-    void start(){parents.clear();page=this::root;root();}
+    void start(){parents.clear();focusByPage.clear();page=this::root;root();}
     boolean back(){
         if(parents.isEmpty())return false;
         page=parents.pop();page.run();return true;
     }
-    private void enter(Runnable next){if(page!=null)parents.push(page);page=next;next.run();}
+    private void enter(Runnable next){if(page!=null){focusByPage.put(page,focusedLabel);parents.push(page);}page=next;next.run();}
     private void redraw(){if(page!=null)page.run();}
     private android.graphics.drawable.GradientDrawable shape(int color,int edge,int radius){
         android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
@@ -76,7 +81,7 @@ final class H1Appearance {
         v.setFontFeatureSettings("kern");return v;
     }
     private void begin(String title,String subtitle,boolean wide){
-        first=null;
+        first=null; focusedLabel=""; screenTitle=title; galleryPage=false;
         shell=new LinearLayout(host);shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(new android.graphics.drawable.GradientDrawable(
           android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xFF171E30,0xFF090C14}));
@@ -99,25 +104,49 @@ final class H1Appearance {
         if(!wide)body.addView(detail,side);
         TextView sideTitle=label(t("ПОДРОБНОСТИ","DETAILS"),12,0xFF9CAAC4);sideTitle.setLetterSpacing(0.12f);detail.addView(sideTitle);
         hint=label("",19,0xFFE7ECF5);hint.setPadding(0,dp(16),0,0);detail.addView(hint);
+        sample=new ImageView(host);sample.setScaleType(ImageView.ScaleType.FIT_CENTER);sample.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sampleParams=new LinearLayout.LayoutParams(-1,dp(126));sampleParams.topMargin=dp(18);detail.addView(sample,sampleParams);
         status=label(t("OK — выбрать     Назад — вернуться","OK — select     Back — return"),12,0xFF9CAAC4);
         status.setPadding(0,dp(10),0,0);shell.addView(status);
         host.setContentView(shell);
     }
     private void focus(){
+        String previous=focusByPage.get(page);
+        if(previous!=null)for(int i=0;i<left.getChildCount();i++){View child=left.getChildAt(i);if(previous.equals(child.getTag())){child.requestFocus();return;}}
         if(first!=null)first.requestFocus();
     }
     private void row(String name,String value,String desc,Runnable action){
         LinearLayout item=new LinearLayout(host);item.setGravity(android.view.Gravity.CENTER_VERTICAL);
         item.setPadding(dp(16),dp(5),dp(14),dp(5));item.setBackground(tile(false));
-        item.setFocusable(true);item.setClickable(true);item.setContentDescription(name+" "+value);
+        item.setFocusable(true);item.setClickable(true);item.setTag(name);item.setContentDescription(name+" "+value);
         TextView title=label(name,17,0xFFF4F6FC);title.setMaxLines(2);
         item.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         if(!value.isEmpty()){TextView val=label(value,14,0xFFBDC9E0);val.setMaxLines(2);
             val.setGravity(android.view.Gravity.END);item.addView(val,new LinearLayout.LayoutParams(dp(108),-2));}
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(49));lp.bottomMargin=dp(7);
         left.addView(item,lp);if(first==null)first=item;
-        item.setOnFocusChangeListener((v,on)->{if(on)hint.setText(name+"\n\n"+desc);});
+        item.setOnFocusChangeListener((v,on)->{if(on){focusedLabel=name;hint.setText(name+"\n\n"+desc);showSample(name);}});
         item.setOnClickListener(v->action.run());
+    }
+    private void showSample(String name){
+        if(sample==null)return;
+        sample.setImageDrawable(null);
+        sample.setVisibility(View.GONE);
+        String combined=screenTitle+" "+name;
+        if(combined.contains(t("Застав","Screensaver")) || combined.contains(t("Галере","gallery"))){
+            List<File> images=pictures(host);
+            File f=WallpaperRotation.find(images,prefs.getString(PICK,"all"));
+            if(f==null&&!images.isEmpty())f=images.get(0);
+            if(f!=null){sample.setImageBitmap(cached(f));sample.setVisibility(View.VISIBLE);}
+        }else if(combined.contains(t("Приложен","Apps"))||combined.contains("Top Shelf")||combined.contains(t("Главный экран","Home screen"))){
+            // A small actual installed app banner, not a fake video preview.
+            try{
+                android.content.pm.PackageManager pm=host.getPackageManager();
+                android.graphics.drawable.Drawable art=pm.getApplicationBanner("com.google.android.youtube.tv");
+                if(art==null)art=pm.getApplicationIcon("com.google.android.youtube.tv");
+                sample.setImageDrawable(art);sample.setVisibility(View.VISIBLE);
+            }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+        }
     }
     private String on(boolean value){return value?t("Вкл.","On"):t("Выкл.","Off");}
     private String minutes(int n){return n==0?on(false):n+t(" мин"," min");}
@@ -278,6 +307,7 @@ final class H1Appearance {
     private void gallery(){
         List<File> files=pictures(host);
         begin(t("Галерея заставок","Screensaver gallery"),t("Космос · Собственные фотографии","Space · Your photos"),true);
+        galleryPage=true;
         // Replace scrolling list with a bounded, recycled three-column grid.
         LinearLayout body=(LinearLayout)shell.getChildAt(3);
         body.removeAllViews();
@@ -382,7 +412,7 @@ final class H1Appearance {
             final String result=error;
             host.runOnUiThread(()->{if(host.isFinishing()||host.isDestroyed())return;
                 toast(result==null?t("Фото добавлено","Photo imported"):t("Импорт не удался: ","Import failed: ")+result);
-                if(result==null){ if(page!=null && left!=null) enter(this::gallery); }
+                if(result==null){if(galleryPage)redraw();else enter(this::gallery);}
             });
         },"h1-photo-import").start();
     }

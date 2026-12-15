@@ -49,14 +49,14 @@ replace(p,"        if (!cfg.clockWallpaper) return;",'''        android.content.
         if (!cfg.clockWallpaper && !"home".equals(mode)) return;''')
 p=root/"res/values/config.xml"
 s=p.read_text(encoding="utf-8")
-values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"50","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"true","ambient_glow":"true","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"90","rows_below_dock":"1","clock_glow":"true","always_show_names":"true"}
+values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"30","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"false","ambient_glow":"false","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"100","rows_below_dock":"2","clock_glow":"true","always_show_names":"true"}
 for k,v in values.items():
     pattern=r'(<(bool|integer|string) name="'+re.escape(k)+r'"[^>]*>)[^<]*(</\2>)'
     s,n=re.subn(pattern,lambda m:m.group(1)+v+m.group(3),s,count=1)
     if n!=1:
         if k=="background_color": continue # JSON-only on this upstream; default black
         raise RuntimeError("Missing resource "+k)
-s,n=re.subn(r'(<string-array name="dock_apps">).*?(</string-array>)',r'\1\n        <item>com.google.android.youtube.tv</item>\n        <item>ru.kinopoisk.tv</item>\n        <item>com.happproxy</item>\n        <item>com.opera.gx</item>\n    \2',s,count=1,flags=re.S)
+s,n=re.subn(r'(<string-array name="dock_apps">).*?(</string-array>)',r'\1\n        <item>com.google.android.youtube.tv</item>\n        <item>ru.kinopoisk.tv</item>\n        <item>com.happproxy</item>\n        <item>com.opera.gx</item>\n        <item>com.tcl.browser</item>\n    \2',s,count=1,flags=re.S)
 assert n==1
 p.write_text(s,encoding="utf-8")
 # Preserve original license and source photo credits.
@@ -68,3 +68,77 @@ assert len(list(assets.glob("*.jpg")))==10
 # Verify internal settings no longer use platform alert dialogs.
 assert "AlertDialog" not in (j/"LauncherSettingsActivity.java").read_text(encoding="utf-8")
 assert "AlertDialog.Builder" not in (j/"H1Appearance.java").read_text(encoding="utf-8")
+
+# V2 compact shelf: keep original navigation and actual installed app artwork.
+p=root/"res/layout/activity_main.xml"
+s=p.read_text(encoding="utf-8")
+def one(s,old,new):
+    if s.count(old)!=1: raise RuntimeError("anchor mismatch: "+old[:90])
+    return s.replace(old,new,1)
+s=one(s,'android:textSize="52sp"','android:textSize="32sp"')
+s=one(s,'android:textSize="48sp"','android:textSize="36sp"')
+s=one(s,'android:layout_marginTop="12dp"\n            android:singleLine="true"\n            android:textColor="#B3FFFFFF"\n            android:textSize="15sp"','android:layout_marginTop="5dp"\n            android:singleLine="true"\n            android:textColor="#B3FFFFFF"\n            android:textSize="12sp"')
+s=one(s,'android:layout_height="6dp"\n            android:layout_marginStart="4dp"\n            android:layout_marginTop="16dp"','android:layout_height="4dp"\n            android:layout_marginStart="4dp"\n            android:layout_marginTop="8dp"')
+s=one(s,'''        android:id="@+id/hero"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="68dp"
+        android:orientation="vertical"
+        android:alpha="0">''','''        android:id="@+id/hero"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="68dp"
+        android:layout_marginEnd="68dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:alpha="0">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:orientation="vertical">''')
+s=one(s,'''            android:id="@+id/heroName"
+            android:layout_width="wrap_content"''','''            android:id="@+id/heroName"
+            android:ellipsize="end"
+            android:layout_width="match_parent"''')
+s=one(s,'''            android:id="@+id/heroDots"''','''            android:id="@+id/heroDots"''')
+needle='''            android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"'''
+s=one(s,needle,'''            android:visibility="gone" />
+        </LinearLayout>
+        <ImageView
+            android:id="@+id/h1ShelfBanner"
+            android:layout_width="148dp"
+            android:layout_height="83dp"
+            android:layout_marginStart="12dp"
+            android:scaleType="fitCenter"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"''')
+s=one(s,'android:paddingTop="26dp"','android:paddingTop="20dp"')
+p.write_text(s,encoding="utf-8")
+p=j/"MainActivity.java"
+replace(p,'heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f);','heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f);')
+replace(p,'''        if (!cinematic) return;
+        updateHeroMeta(position);''','''        if (!cinematic) return;
+        android.widget.ImageView banner = findViewById(R.id.h1ShelfBanner);
+        Drawable original = adapter.artworkAt(position);
+        if (original != null && original.getConstantState() != null) {
+            banner.setImageDrawable(original.getConstantState().newDrawable().mutate());
+            banner.setVisibility(View.VISIBLE);
+        } else {
+            banner.setImageDrawable(null);
+            banner.setVisibility(View.GONE);
+        }
+        updateHeroMeta(position);''')
+# Allow the new compact artwork to fit, with room for the lower row labels.
+p=j/"AppAdapter.java"
+replace(p,'static final float TITLE_ROOM_DP = 104;','static final float TITLE_ROOM_DP = 128;')
+# The default theme still leaves apps below the dock rather than scrolling them offscreen.
