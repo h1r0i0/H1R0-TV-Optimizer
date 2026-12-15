@@ -3,6 +3,10 @@ package org.h1r0.tv.launcher;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Window;
+import android.view.WindowManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -172,7 +176,7 @@ public final class HomeActivity extends Activity {
         Button settings = action("Настройки", () -> launch(new Intent(Settings.ACTION_SETTINGS)));
         toolbar.addView(settings, weighted());
         toolbar.addView(action("Загрузки", () -> launch(new Intent(this, DownloadsActivity.class))), weighted());
-        toolbar.addView(action("Ещё", this::launcherMenu), weighted());
+        toolbar.addView(action("Центр управления", this::controlCenter), weighted());
         // Keep D-pad horizontal movement inside the visible toolbar instead of
         // relying on geometric focus search between unrelated app rows.
         for (int i = 0; i < toolbar.getChildCount(); i++) {
@@ -289,6 +293,74 @@ public final class HomeActivity extends Activity {
         if (!firstFocus.requestFocus()) {
             root.post(() -> { if (!root.hasFocus()) firstFocus.requestFocus(); });
         }
+    }
+
+    private void controlCenter() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(18), dp(14), dp(18), dp(14));
+        GradientDrawable panel = new GradientDrawable();
+        panel.setColor(0xff242231);
+        panel.setCornerRadius(dp(24));
+        panel.setStroke(dp(1), 0x40ffffff);
+        body.setBackground(panel);
+        scroll.addView(body);
+        TextView heading = text("Центр управления", 24);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        body.addView(heading);
+        boolean wallpaper = preferences.getBoolean("wallpaperEnabled", false) && !suppressWallpaper &&
+            new File(getFilesDir(), "wallpaper.jpg").isFile();
+        boolean artwork = artworkEnabled();
+        controlAction(body, dialog, "Оформление", this::appearance);
+        controlAction(body, dialog, "Экономный режим · " + (!artwork && !wallpaper ? "Включён" : "Выключен"), () -> {
+            preferences.edit().putBoolean("artworkEnabled", false).putBoolean("wallpaperEnabled", false).apply();
+            render();
+        });
+        controlAction(body, dialog, "Иконки · " + (artwork ? "Включены" : "Выключены"), () -> {
+            ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (!artwork && (suppressArtwork || manager == null || manager.isLowRamDevice() || manager.getMemoryClass() < 128)) {
+                message("Иконки недоступны: недостаточный бюджет памяти.");
+                return;
+            }
+            preferences.edit().putBoolean("artworkEnabled", !artwork).apply();
+            render();
+        });
+        controlAction(body, dialog, "Загрузки", () -> launch(new Intent(this, DownloadsActivity.class)));
+        controlAction(body, dialog, "Сеть и системные настройки", () -> launch(new Intent(Settings.ACTION_SETTINGS)));
+        controlAction(body, dialog, "Настройки приложений", this::launcherMenu);
+        controlAction(body, dialog, "Закрыть", () -> {});
+        dialog.setContentView(scroll);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(.60f);
+            window.setGravity(Gravity.TOP | Gravity.RIGHT);
+            int screenWidth = getResources().getConfiguration().screenWidthDp;
+            int width = Math.min(Math.max(240, screenWidth - 32), Math.max(300, Math.min(480, screenWidth * 42 / 100)));
+            int height = Math.max(180, getResources().getConfiguration().screenHeightDp - 48);
+            window.setLayout(dp(width), dp(height));
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.x = dp(16);
+            params.y = dp(16);
+            window.setAttributes(params);
+        }
+        body.getChildAt(1).requestFocus();
+    }
+
+    private void controlAction(LinearLayout body, Dialog dialog, String label, Runnable execute) {
+        Button button = action(label, () -> { dialog.dismiss(); execute.run(); });
+        button.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        button.setTextSize(17);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(16), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(8);
+        body.addView(button, params);
     }
 
     private void launcherMenu() {

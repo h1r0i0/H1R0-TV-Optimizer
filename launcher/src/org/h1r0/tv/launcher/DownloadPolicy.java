@@ -31,6 +31,13 @@ final class DownloadPolicy {
         return name;
     }
 
+    // Unknown totals must not be presented as zero progress or completion.
+    static int progressPercent(long downloaded, long total) {
+        if (total <= 0 || downloaded < 0) return -1;
+        if (downloaded >= total) return 100;
+        return Math.min(99, (int) (downloaded * 100.0 / total));
+    }
+
     static boolean isApk(String name, String mime) {
         return APK.equalsIgnoreCase(mime) ||
             (name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk"));

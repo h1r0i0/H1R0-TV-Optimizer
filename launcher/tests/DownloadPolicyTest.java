@@ -25,6 +25,13 @@ public final class DownloadPolicyTest {
         reject(() -> DownloadPolicy.filename("folder/file.apk", url));
         reject(() -> DownloadPolicy.filename("file..apk", url));
         check(DownloadPolicy.filename("", DownloadPolicy.https("https://example.org/")).equals("download.bin"));
-        System.out.println("PASS launcher download link and filename policy");
+        check(DownloadPolicy.progressPercent(38, 120) == 31);
+        check(DownloadPolicy.progressPercent(0, 100) == 0);
+        check(DownloadPolicy.progressPercent(100, 100) == 100);
+        check(DownloadPolicy.progressPercent(110, 100) == 100);
+        check(DownloadPolicy.progressPercent(1, -1) == -1);
+        check(DownloadPolicy.progressPercent(-1, 100) == -1);
+        check(DownloadPolicy.progressPercent(Long.MAX_VALUE - 1, Long.MAX_VALUE) == 99);
+        System.out.println("PASS launcher download link, filename and progress policy");
     }
 }

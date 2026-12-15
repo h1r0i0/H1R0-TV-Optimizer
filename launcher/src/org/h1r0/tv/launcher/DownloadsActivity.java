@@ -22,6 +22,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.ProgressBar;
+import android.content.res.ColorStateList;
 
 import java.io.File;
 import java.net.URI;
@@ -42,7 +44,8 @@ public final class DownloadsActivity extends Activity {
         manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(0xff101016);
+        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[] {0xff272438, 0xff191b25, 0xff101016}));
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(32), dp(20), dp(32), dp(24));
@@ -151,7 +154,15 @@ public final class DownloadsActivity extends Activity {
                 final int state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                 final long done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                 final long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
-                history.addView(text(name == null ? "Файл" : name, 18, true));
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(dp(16), dp(10), dp(16), dp(10));
+                GradientDrawable background = new GradientDrawable();
+                background.setColor(0x1affffff);
+                background.setCornerRadius(dp(18));
+                background.setStroke(dp(1), 0x22ffffff);
+                card.setBackground(background);
+                card.addView(text(name == null ? "Файл" : name, 19, true));
                 String detail;
                 switch (state) {
                     case DownloadManager.STATUS_SUCCESSFUL: detail = "Готово"; break;
@@ -160,8 +171,20 @@ public final class DownloadsActivity extends Activity {
                     case DownloadManager.STATUS_PAUSED: detail = "Приостановлено"; break;
                     default: detail = "Ожидает загрузки";
                 }
-                history.addView(text(detail + " · " + Math.max(0, done / 1048576) + " МиБ" +
-                    (total > 0 ? " / " + total / 1048576 + " МиБ" : ""), 15, false));
+                int percent = DownloadPolicy.progressPercent(done, total);
+                card.addView(text(detail + " · " + Math.max(0, done / 1048576) + " МиБ" +
+                    (total > 0 ? " / " + total / 1048576 + " МиБ" : "") +
+                    (percent >= 0 ? " · " + percent + "%" : ""), 15, false));
+                if (percent >= 0 && state != DownloadManager.STATUS_FAILED) {
+                    ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                    progress.setIndeterminate(false);
+                    progress.setMax(100);
+                    progress.setProgress(percent);
+                    progress.setProgressTintList(ColorStateList.valueOf(ACCENT));
+                    progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff4b4659));
+                    progress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    card.addView(progress, new LinearLayout.LayoutParams(-1, dp(8)));
+                }
                 LinearLayout row = new LinearLayout(this);
                 if (state == DownloadManager.STATUS_SUCCESSFUL) {
                     final String mime = manager.getMimeTypeForDownloadedFile(id);
@@ -170,7 +193,10 @@ public final class DownloadsActivity extends Activity {
                 }
                 row.addView(button(state == DownloadManager.STATUS_RUNNING || state == DownloadManager.STATUS_PENDING ||
                     state == DownloadManager.STATUS_PAUSED ? "Отменить" : "Удалить", () -> remove(id)), weighted());
-                history.addView(row);
+                card.addView(row);
+                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+                cardParams.bottomMargin = dp(12);
+                history.addView(card, cardParams);
             }
         } catch (RuntimeException ex) { status.setText("Не удалось прочитать системный список загрузок."); }
     }
