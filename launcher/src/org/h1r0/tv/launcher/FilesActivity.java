@@ -236,18 +236,24 @@ public final class FilesActivity extends Activity {
     }
     private void updateControls(){
         boolean transfer=pendingFile!=null;
-        copy.setEnabled(!busy&&!transfer&&selected!=null&&!selectedDirectory);
-        move.setEnabled(!busy&&!transfer&&selected!=null&&!selectedDirectory);
-        actions.setEnabled(!busy&&!transfer&&selected!=null);
-        newFolder.setEnabled(!busy&&rootKey!=null);
-        paste.setEnabled(!busy&&transfer&&rootKey!=null);
-        cancel.setEnabled(!busy&&transfer);
+        boolean selectedFile=selected!=null&&!selectedDirectory;
+        contextual(copy,!transfer&&selectedFile);
+        contextual(move,!transfer&&selectedFile);
+        contextual(actions,!transfer&&selected!=null);
+        contextual(newFolder,!transfer&&rootKey!=null);
+        contextual(paste,transfer&&rootKey!=null);
+        contextual(cancel,transfer);
         up.setEnabled(!busy&&rootKey!=null);
         rootsButton.setEnabled(!busy);readButton.setEnabled(!busy&&Build.VERSION.SDK_INT<=28);
         list.setEnabled(!busy);
         details.setText(busy?"Операция с файлом…":transfer?(moving?"Перемещение: ":"Копирование: ")+new File(pendingFile).getName()+
             "\nВыберите папку и нажмите «Вставить сюда».":
-            selected!=null?selected:"OK — открыть папку или выбрать файл. Удержание OK — действия с папкой.\nСистемные папки защищены.");
+            selected!=null?selected:rootKey==null?"Выберите накопитель слева.":
+                "OK — открыть папку или выбрать файл. Удерживайте OK, чтобы открыть меню папки.");
+    }
+    private void contextual(Button button,boolean available){
+        button.setVisibility(available?View.VISIBLE:View.GONE);
+        button.setEnabled(available&&!busy);
     }
     private void itemActions(){
         if(busy||selected==null||rootKey==null)return;
