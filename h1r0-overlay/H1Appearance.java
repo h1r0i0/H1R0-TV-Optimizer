@@ -47,7 +47,8 @@ final class H1Appearance {
     private final java.util.ArrayDeque<Runnable> parents=new java.util.ArrayDeque<>();
     private Runnable page;
     private LinearLayout shell, left, detail;
-    private TextView hint, status;
+    private TextView hint, detailHeading, status;
+    private ImageView detailIcon;
     private ImageView sample;
     private String screenTitle="";
     private final java.util.IdentityHashMap<Runnable,String> focusByPage=new java.util.IdentityHashMap<>();
@@ -64,7 +65,7 @@ final class H1Appearance {
         page=parents.pop();page.run();return true;
     }
     private void enter(Runnable next){if(page!=null){focusByPage.put(page,focusedLabel);parents.push(page);}page=next;next.run();}
-    private void redraw(){if(page!=null)page.run();}
+    private void redraw(){if(page!=null){focusByPage.put(page,focusedLabel);page.run();}}
     private android.graphics.drawable.GradientDrawable shape(int color,int edge,int radius){
         android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
         d.setColor(color);d.setCornerRadius(dp(radius));if(edge!=0)d.setStroke(dp(2),edge);return d;
@@ -80,15 +81,28 @@ final class H1Appearance {
         TextView v=new TextView(host);v.setText(value);v.setTextColor(color);v.setTextSize(sp);
         v.setFontFeatureSettings("kern");return v;
     }
+    static boolean alternateHome(String pkg){
+        return "com.gathin.tvhome".equals(pkg) || "com.google.android.tvlauncher".equals(pkg)
+            || "com.h1r0.tvhome.preview".equals(pkg) || "com.h1r0.tvhome.v2polish".equals(pkg)
+            || "com.h1r0.tvhome.v2refined".equals(pkg) || "com.h1r0.tvhome.v2refined2".equals(pkg);
+    }
+    private int categoryIcon(String name){
+        if(name.equals(t("Главный экран","Home screen")))return R.drawable.h1_ic_home;
+        if(name.equals(t("Заставка и галерея","Screensaver & gallery")))return R.drawable.h1_ic_photo;
+        if(name.equals(t("Приложения и предпросмотр","Apps & previews")))return R.drawable.h1_ic_apps;
+        if(name.equals(t("Сеть и Wi-Fi","Network & Wi-Fi")))return R.drawable.h1_ic_wifi;
+        if(name.equals(t("Дополнительно","Advanced")))return R.drawable.h1_ic_sliders;
+        return 0;
+    }
     private void begin(String title,String subtitle,boolean wide){
         first=null; focusedLabel=""; screenTitle=title; galleryPage=false; wifiPage=false;
         shell=new LinearLayout(host);shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(new android.graphics.drawable.GradientDrawable(
-          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xFF171E30,0xFF090C14}));
+          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xFF22262F,0xFF0C0D12}));
         shell.setPadding(dp(42),dp(25),dp(42),dp(20));
         TextView brand=label("H1R0  /  TV",12,0xFF9CAAC4);brand.setLetterSpacing(0.18f);
         shell.addView(brand);
-        TextView heading=label(title,30,0xFFFFFFFF);shell.addView(heading);
+        TextView heading=label(title,32,0xFFFFFFFF);heading.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));shell.addView(heading);
         TextView sub=label(subtitle,14,0xFFB2BED2);shell.addView(sub);
         LinearLayout body=new LinearLayout(host);
         LinearLayout.LayoutParams bodyParams=new LinearLayout.LayoutParams(-1,0,1);bodyParams.topMargin=dp(18);
@@ -99,11 +113,17 @@ final class H1Appearance {
         scroll.addView(left,new android.widget.ScrollView.LayoutParams(-1,-2));
         body.addView(scroll,new LinearLayout.LayoutParams(0,-1,wide?1f:1.55f));
         detail=new LinearLayout(host);detail.setOrientation(LinearLayout.VERTICAL);
-        detail.setPadding(dp(22),dp(18),dp(22),dp(18));detail.setBackground(shape(0x99222B3D,0x334B5972,18));
+        detail.setPadding(dp(24),dp(20),dp(24),dp(20));detail.setBackground(shape(0x663B414D,0x335E6574,20));
         LinearLayout.LayoutParams side=new LinearLayout.LayoutParams(0,-1,1f);side.leftMargin=dp(22);
         if(!wide)body.addView(detail,side);
         TextView sideTitle=label(t("ПОДРОБНОСТИ","DETAILS"),12,0xFF9CAAC4);sideTitle.setLetterSpacing(0.12f);detail.addView(sideTitle);
-        hint=label("",19,0xFFE7ECF5);hint.setPadding(0,dp(16),0,0);detail.addView(hint);
+        detailIcon=new ImageView(host);detailIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        detailIcon.setBackground(shape(0xFF454D5E,0,14));detailIcon.setPadding(dp(11),dp(11),dp(11),dp(11));
+        detailIcon.setVisibility(View.GONE);
+        LinearLayout.LayoutParams iconParams=new LinearLayout.LayoutParams(dp(54),dp(54));iconParams.topMargin=dp(12);detail.addView(detailIcon,iconParams);
+        detailHeading=label("",23,0xFFFFFFFF);detailHeading.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+        detailHeading.setPadding(0,dp(14),0,0);detail.addView(detailHeading);
+        hint=label("",16,0xFFD1D5DE);hint.setPadding(0,dp(8),0,0);hint.setLineSpacing(dp(2),1f);detail.addView(hint);
         sample=new ImageView(host);sample.setScaleType(ImageView.ScaleType.FIT_CENTER);sample.setVisibility(View.GONE);
         LinearLayout.LayoutParams sampleParams=new LinearLayout.LayoutParams(-1,dp(126));sampleParams.topMargin=dp(18);detail.addView(sample,sampleParams);
         status=label(t("OK — выбрать     Назад — вернуться","OK — select     Back — return"),12,0xFF9CAAC4);
@@ -117,15 +137,33 @@ final class H1Appearance {
     }
     private void row(String name,String value,String desc,Runnable action){
         LinearLayout item=new LinearLayout(host);item.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        item.setPadding(dp(16),dp(5),dp(14),dp(5));item.setBackground(tile(false));
+        item.setPadding(dp(14),dp(5),dp(14),dp(5));item.setBackground(shape(0x382F3540,0,12));
         item.setFocusable(true);item.setClickable(true);item.setTag(name);item.setContentDescription(name+" "+value);
+        final int glyph=categoryIcon(name);
+        if(glyph!=0){
+            ImageView icon=new ImageView(host);icon.setImageResource(glyph);icon.setColorFilter(0xFFFFFFFF);
+            icon.setPadding(dp(6),dp(6),dp(6),dp(6));icon.setBackground(shape(0xFF48556C,0,9));
+            LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(31),dp(31));ip.rightMargin=dp(13);
+            item.addView(icon,ip);
+        }
         TextView title=label(name,17,0xFFF4F6FC);title.setMaxLines(2);
         item.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        if(!value.isEmpty()){TextView val=label(value,14,0xFFBDC9E0);val.setMaxLines(2);
-            val.setGravity(android.view.Gravity.END);item.addView(val,new LinearLayout.LayoutParams(dp(108),-2));}
+        final TextView val=label(value,14,0xFFB9C1D0);val.setMaxLines(2);
+        val.setGravity(android.view.Gravity.END);val.setVisibility(value.isEmpty()?View.GONE:View.VISIBLE);
+        item.addView(val,new LinearLayout.LayoutParams(dp(108),-2));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(49));lp.bottomMargin=dp(7);
         left.addView(item,lp);if(first==null)first=item;
-        item.setOnFocusChangeListener((v,on)->{if(on){focusedLabel=name;hint.setText(name+"\n\n"+desc);showSample(name);}});
+        item.setOnFocusChangeListener((v,on)->{
+            item.setBackground(shape(on?0xFFF0F2F6:0x382F3540,on?0xFFFCFCFF:0,12));
+            title.setTextColor(on?0xFF171B22:0xFFF4F6FC);
+            val.setTextColor(on?0xFF3C4553:0xFFB9C1D0);
+            if(on){
+                focusedLabel=name;detailHeading.setText(name);hint.setText(desc);
+                detailIcon.setVisibility(glyph!=0?View.VISIBLE:View.GONE);
+                if(glyph!=0)detailIcon.setImageResource(glyph);
+                showSample(name);
+            }
+        });
         item.setOnClickListener(v->action.run());
     }
     private void showSample(String name){
@@ -192,7 +230,7 @@ final class H1Appearance {
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(android.content.pm.ResolveInfo a:pm.queryIntentActivities(q,0)){
             String pkg=a.activityInfo.packageName;
-            if(pkg.equals(host.getPackageName())||!seen.add(pkg))continue;
+            if(pkg.equals(host.getPackageName())||alternateHome(pkg)||!seen.add(pkg))continue;
             row(a.loadLabel(pm).toString(),"","",()->{OpenOnStart.skipThisBoot(host);save(OpenOnStart.KEY,pkg);back();});
         }focus();
     }
@@ -248,10 +286,14 @@ final class H1Appearance {
                 });row(t("Отмена","Cancel"),"","",()->back());focus();
             });
         });
-        String connection=current.isEmpty()?t("Не определена","Unknown"):current;
+        boolean connected=info!=null&&info.getSupplicantState()==android.net.wifi.SupplicantState.COMPLETED;
+        String connection=current.isEmpty()?(connected?t("Подключено","Connected"):t("Не подключено","Disconnected")):current;
         row(t("Текущая сеть","Current network"),connection,t("Имя сети доступно после разрешения геолокации; данные не отправляются в интернет.","Network name requires location permission; no data is sent online."),()->{if(!canScan())requestWifi();});
-        if(info!=null&&info.getNetworkId()>=0)
-            row(t("Сигнал / скорость","Signal / link"),android.net.wifi.WifiManager.calculateSignalLevel(info.getRssi(),5)+"/4",info.getLinkSpeed()+" Mbps · "+info.getFrequency()+" MHz",()->{});
+        if(connected){
+            row(t("Сигнал","Signal"),android.net.wifi.WifiManager.calculateSignalLevel(info.getRssi(),5)+"/4",info.getRssi()+" dBm",()->{});
+            row(t("Скорость соединения","Link speed"),info.getLinkSpeed()>0?info.getLinkSpeed()+" Mbps":"—",t("Скорость Wi-Fi между приставкой и роутером, не тест интернета. ","Wi-Fi link rate, not an internet speed test. ")+info.getFrequency()+" MHz",()->{});
+        }
+        if(!canScan())row(t("Доступ к списку сетей","Network list permission"),t("Разрешить","Allow"),t("Android требует разрешение геолокации для отображения имён Wi-Fi. Выдаётся только по твоему запросу.","Android requires location permission to show Wi-Fi names. Only granted at your request."),this::requestWifi);
         row(t("Обновить сети","Refresh networks"),scanPending?"…":"↻",t("Поиск ближайших сетей по запросу. Android 9 требует разрешение геолокации и включённую геолокацию.","Scan on request. Android 9 requires location permission and location enabled."),this::requestWifi);
         if(enabled&&canScan()){
             try{

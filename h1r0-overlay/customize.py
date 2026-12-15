@@ -49,7 +49,7 @@ replace(p,"        if (!cfg.clockWallpaper) return;",'''        android.content.
         if (!cfg.clockWallpaper && !"home".equals(mode)) return;''')
 p=root/"res/values/config.xml"
 s=p.read_text(encoding="utf-8")
-values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"30","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"false","ambient_glow":"false","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"100","rows_below_dock":"1","clock_glow":"true","always_show_names":"true"}
+values={"fill_dock":"false","columns":"4","dock_glass":"true","dock_even_padding":"true","cinematic_home":"true","cinematic_white_focus":"true","cinematic_art":"46","background_color":"#090C14","icon_only_buttons":"true","show_greeting":"false","show_inputs_pill":"false","live_tv_package":"","app_glow":"false","ambient_glow":"false","glow_style":"horizon","focus_overshoot":"false","glow_snap":"true","reduced_motion":"true","advanced_effects":"false","key_filter":"false","app_library":"true","library_button":"true","library_ok_opens":"true","tile_menu":"true","launcher_settings_button":"true","home_idle_clock_minutes":"3","back_opens_clock":"true","glass_style":"rim","cinematic_scrim":"80","rows_below_dock":"1","clock_glow":"true","always_show_names":"true"}
 for k,v in values.items():
     pattern=r'(<(bool|integer|string) name="'+re.escape(k)+r'"[^>]*>)[^<]*(</\2>)'
     s,n=re.subn(pattern,lambda m:m.group(1)+v+m.group(3),s,count=1)
@@ -110,7 +110,7 @@ s=one(s,needle,'''            android:visibility="gone" />
         </LinearLayout>
         <ImageView
             android:id="@+id/h1ShelfBanner"
-            android:layout_width="124dp"
+            android:layout_width="144dp"
             android:layout_height="70dp"
             android:layout_marginStart="12dp"
             android:scaleType="fitCenter"
@@ -132,6 +132,11 @@ replace(p,'''        if (!cinematic) return;
         Drawable original = adapter.artworkAt(position);
         if (original != null && original.getConstantState() != null) {
             banner.setImageDrawable(original.getConstantState().newDrawable().mutate());
+            android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
+            surface.setColor(0xFF20232B);
+            surface.setCornerRadius(10f*getResources().getDisplayMetrics().density);
+            banner.setBackground(surface);
+            banner.setClipToOutline(true);
             banner.setVisibility(View.VISIBLE);
         } else {
             banner.setImageDrawable(null);
@@ -163,3 +168,27 @@ replace(p,'    private void openNetworkPill() {','''    private void openH1Wifi(
     }
 
     private void openNetworkPill() {''')
+
+# Hide known alternate HOME builds without disabling installed recovery packages.
+p=j/"AppAdapter.java"
+replace(p,'if (pkg.equals(ctx.getPackageName()) || !ri.activityInfo.exported','if (pkg.equals(ctx.getPackageName()) || H1Appearance.alternateHome(pkg) || !ri.activityInfo.exported')
+p=j/"AppLibraryDialog.java"
+replace(p,'if (!pkg.equals(self) && !LibraryApps.excludedFromCatalog(excludedApps, pkg)','if (!pkg.equals(self) && !H1Appearance.alternateHome(pkg) && !LibraryApps.excludedFromCatalog(excludedApps, pkg)')
+p=j/"MainActivity.java"
+replace(p,'        if (handleSettingsKey(event)) return true;', '''        if (!reordering && openPopup == null && cardPrompt == null &&
+                event.getKeyCode() == KeyEvent.KEYCODE_ALL_APPS) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) onLibraryRequested();
+            return true;
+        }
+        if (handleSettingsKey(event)) return true;''')
+
+icons={
+ "home":"M3,11 L12,3 L21,11 M5,10 L5,21 L10,21 L10,15 L14,15 L14,21 L19,21 L19,10",
+ "photo":"M3,5 L21,5 L21,19 L3,19 Z M4,17 L10,11 L14,15 L17,12 L20,15 M16,9 L16.1,9",
+ "apps":"M3,3 L10,3 L10,10 L3,10 Z M14,3 L21,3 L21,10 L14,10 Z M3,14 L10,14 L10,21 L3,21 Z M14,14 L21,14 L21,21 L14,21 Z",
+ "wifi":"M2,9 Q12,0 22,9 M5,13 Q12,7 19,13 M8,17 Q12,13 16,17 M12,21 L12.1,21",
+ "sliders":"M5,3 L5,9 M5,13 L5,21 M12,3 L12,15 M12,19 L12,21 M19,3 L19,5 M19,9 L19,21 M2,9 L8,9 L8,13 L2,13 Z M9,15 L15,15 L15,19 L9,19 Z M16,5 L22,5 L22,9 L16,9 Z"
+}
+for name, data in icons.items():
+    (root/"res/drawable"/("h1_ic_"+name+".xml")).write_text(
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:pathData="'+data+'" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/></vector>',encoding="utf-8")
