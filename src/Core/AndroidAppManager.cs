@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace H1R0.TV;
@@ -13,6 +14,12 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
 {
     internal async Task<ApkManifest> InspectAsync(string file, int deviceSdk, CancellationToken token)
     {
+        var executableSuffix = OperatingSystem.IsWindows() ? ".exe" : "";
+        if (!Path.GetFileName(aapt2).Equals("aapt2" + executableSuffix, StringComparison.OrdinalIgnoreCase) ||
+            !Path.GetFileName(java).Equals("java" + executableSuffix, StringComparison.OrdinalIgnoreCase) ||
+            !Path.GetFileName(apksignerJar).Equals("apksigner.jar", StringComparison.OrdinalIgnoreCase) ||
+            !Path.IsPathFullyQualified(apksignerJar) || !File.Exists(apksignerJar))
+            throw new ArgumentException("Выберите aapt2 и apksigner из Android Build Tools и java из JDK.");
         var badging = await Execute(aapt2, ["dump", "badging", file], token);
         var certs = await Execute(java, ["-jar", apksignerJar, "verify", "--min-sdk-version",
             deviceSdk.ToString(CultureInfo.InvariantCulture), "--max-sdk-version",
@@ -51,14 +58,14 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
             RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in args) info.ArgumentList.Add(arg);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось запустить инструмент APK.");
-        var output = process.StandardOutput.ReadToEndAsync(limit.Token);
-        var errors = process.StandardError.ReadToEndAsync(limit.Token);
+        var output = ReadToolOutput(process.StandardOutput, limit.Token);
+        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
         try
         {
             await process.WaitForExitAsync(limit.Token);
             await errors;
             if (process.ExitCode != 0) throw new InvalidDataException("Android SDK отклонил манифест или подпись APK.");
-            return await output;
+            return await output ?? throw new InvalidDataException("Отчёт инструмента APK превысил допустимый размер.");
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -66,8 +73,27 @@ public sealed class AndroidApkTools(string aapt2, string java, string apksignerJ
         }
         finally
         {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            if (!process.HasExited)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+            }
         }
+    }
+
+    private static async Task<string?> ReadToolOutput(StreamReader reader, CancellationToken token)
+    {
+        const int maxChars = 512 * 1024;
+        var output = new StringBuilder();
+        var buffer = new char[8192];
+        bool oversized = false;
+        int count;
+        while ((count = await reader.ReadAsync(buffer, token)) > 0)
+        {
+            if (count > maxChars - output.Length) oversized = true;
+            if (!oversized) output.Append(buffer, 0, count);
+        }
+        return oversized ? null : output.ToString();
     }
 }
 
