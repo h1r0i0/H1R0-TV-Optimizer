@@ -75,15 +75,10 @@ final class H1Appearance {
     private void enter(Runnable next){if(page!=null){focusByPage.put(page,focusedLabel);parents.push(page);}page=next;next.run();}
     private void redraw(){if(page!=null){focusByPage.put(page,focusedLabel);page.run();}}
     private android.graphics.drawable.GradientDrawable shape(int color,int edge,int radius){
-        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
-        d.setColor(color);d.setCornerRadius(dp(radius));if(edge!=0)d.setStroke(dp(2),edge);return d;
+        return H1Glass.surface(color,edge,dp(radius),dp(2),!prefs.getBoolean("advanced_effects",false));
     }
     private android.graphics.drawable.StateListDrawable tile(boolean selected){
-        android.graphics.drawable.StateListDrawable d=new android.graphics.drawable.StateListDrawable();
-        d.addState(new int[]{android.R.attr.state_focused},shape(0xFF414B60,0xFFF3F5FF,12));
-        d.addState(new int[]{android.R.attr.state_pressed},shape(0xFF515C73,0xFFFFFFFF,12));
-        d.addState(new int[]{},shape(selected?0xFF303A50:0xFF1C2331,selected?0xFF7785A0:0,12));
-        return d;
+        return H1Glass.card(selected?0xDD392C50:0xBB221B33,dp(14),dp(2),!prefs.getBoolean("advanced_effects",false));
     }
     private TextView label(String value,int sp,int color){
         TextView v=new TextView(host);v.setText(value);v.setTextColor(color);v.setTextSize(sp);
@@ -123,11 +118,18 @@ final class H1Appearance {
         scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);
         left=new LinearLayout(host);left.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(left,new android.widget.ScrollView.LayoutParams(-1,-2));
-        body.addView(scroll,new LinearLayout.LayoutParams(0,-1,wide?1f:1.55f));
+        body.addView(scroll,new LinearLayout.LayoutParams(0,-1,wide?1f:1.15f));
         detail=new LinearLayout(host);detail.setOrientation(LinearLayout.VERTICAL);
         detail.setPadding(dp(24),dp(20),dp(24),dp(20));detail.setBackground(shape(0x70504868,0x447F71A7,20));
         LinearLayout.LayoutParams side=new LinearLayout.LayoutParams(0,-1,1f);side.leftMargin=dp(22);
-        if(!wide)body.addView(detail,side);
+        if(!wide){
+            android.widget.ScrollView details=new android.widget.ScrollView(host);
+            details.setFillViewport(true);
+            details.setVerticalScrollBarEnabled(false);
+            details.setFocusable(false);
+            details.addView(detail,new android.widget.ScrollView.LayoutParams(-1,-2));
+            body.addView(details,side);
+        }
         TextView sideTitle=label(t("ПОДРОБНОСТИ","DETAILS"),12,0xFF9CAAC4);sideTitle.setLetterSpacing(0.12f);detail.addView(sideTitle);
         detailIcon=new ImageView(host);detailIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         detailIcon.setBackground(shape(0xFF454D5E,0,14));detailIcon.setPadding(dp(11),dp(11),dp(11),dp(11));
@@ -149,7 +151,7 @@ final class H1Appearance {
     }
     private void row(String name,String value,String desc,Runnable action){
         LinearLayout item=new LinearLayout(host);item.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        item.setPadding(dp(14),dp(5),dp(14),dp(5));item.setBackground(shape(0x382F3540,0,12));
+        item.setPadding(dp(14),dp(5),dp(14),dp(5));item.setBackground(tile(false));
         item.setFocusable(true);item.setClickable(true);item.setTag(name);item.setContentDescription(name+" "+value);
         final int glyph=categoryIcon(name);
         if(glyph!=0){
@@ -166,7 +168,6 @@ final class H1Appearance {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(43));lp.bottomMargin=dp(6);
         left.addView(item,lp);if(first==null)first=item;
         item.setOnFocusChangeListener((v,on)->{
-            item.setBackground(shape(on?0xFF514278:0x382F3540,on?0xFFD8C5FF:0,12));
             title.setTextColor(0xFFF4F6FC);
             val.setTextColor(on?0xFFE7DCFF:0xFFB9C1D0);
             if(on){

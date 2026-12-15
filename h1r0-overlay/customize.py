@@ -10,6 +10,7 @@ def replace(path,old,new):
     path.write_text(s.replace(old,new,1),encoding="utf-8")
 shutil.copyfile(Path("h1r0-overlay/H1Appearance.java"),j/"H1Appearance.java")
 shutil.copyfile(Path("h1r0-overlay/ShelfBackdrop.java"),j/"ShelfBackdrop.java")
+shutil.copyfile(Path("h1r0-overlay/H1Glass.java"),j/"H1Glass.java")
 p=j/"Config.java"
 replace(p,'        animations = choices.getBoolean("animations", animations);','''        idleClockMinutes = Math.max(0, Math.min(1440, choices.getInt(H1Appearance.IDLE, idleClockMinutes)));
         cinematic = choices.getBoolean(H1Appearance.PREVIEW, cinematic);
@@ -129,9 +130,12 @@ s=one(s,needle,'''            android:visibility="gone" />
 s=one(s,'android:paddingTop="26dp"','android:paddingTop="20dp"')
 p.write_text(s,encoding="utf-8")
 p=j/"MainActivity.java"
-replace(p,'        heroArt.setVisibility(heroArtAlpha > 0f ? View.VISIBLE : View.GONE);',
-    '''        ShelfBackdrop.load(this, findViewById(R.id.h1ShelfPhoto));
-        heroArt.setVisibility(heroArtAlpha > 0f ? View.VISIBLE : View.GONE);''')
+replace(p,'        if (cinematic && heroArtAlpha > 0f) showHeroArt(position);',
+    '''        if (cinematic) {
+            ShelfBackdrop.show(this, findViewById(R.id.h1ShelfPhoto),
+                    adapter.packageAt(position), animations && !reducedMotion);
+            if (heroArtAlpha > 0f) showHeroArt(position);
+        }''')
 replace(p,'heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f);','heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f);')
 # Reserve the first screen for the shelf and the dock. The existing grid still scrolls on Down.
 replace(p,'float y = dockTopInRoot - 14 * density - 26 * density - hero.getHeight();',

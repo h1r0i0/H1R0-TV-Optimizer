@@ -34,12 +34,7 @@ def apply(path, replace):
     }
 
     private android.graphics.drawable.StateListDrawable focusSurface(int base) {
-        android.graphics.drawable.StateListDrawable state = new android.graphics.drawable.StateListDrawable();
-        GradientDrawable active = surface(0xFF514278, 14);
-        active.setStroke(dp(2), 0xFFD8C5FF);
-        state.addState(new int[]{android.R.attr.state_focused}, active);
-        state.addState(new int[]{}, surface(base, 14));
-        return state;
+        return H1Glass.card(base, dp(14), dp(2), reducedMotion);
     }
 
     private void search() {
